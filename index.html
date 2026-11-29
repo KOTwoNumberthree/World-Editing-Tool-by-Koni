@@ -723,6 +723,7 @@ select.uvc{max-width:70px;}
       <button class="btn primary" id="welcomeNewBtn">新しい世界を作る</button>
       <button class="btn" id="welcomeOpenBtn">保存済みの世界を開く</button>
       <button class="btn" id="welcomeImportBtn">JSONから読み込む</button>
+      <button class="btn" id="welcomeImgBtn">画像から世界を作る</button>
     </div>
     <details class="welcome-about"><summary>主な機能・特徴</summary>
       <ul>
@@ -2540,7 +2541,7 @@ function uvRenderToCanvas(mode,o){   /* mode: 'view'(いまの視野)| 'all'(全
   const cw=o.width||(mode==='all'?1600:Math.max(1,wrap?wrap.clientWidth:800)), ch=o.height||(mode==='all'?1000:Math.max(1,wrap?wrap.clientHeight:500)); const cv=document.createElement('canvas'); cv.width=cw; cv.height=ch;
   const v=mode==='all'?uvFit2D(u,cw,ch):Object.assign({},uvV2()); uvDraw2D(cv.getContext('2d'),cw,ch,v,{labels:UV.labels,lines:UV.lines}); return cv;
 }
-async function uvPngBlob(mode){ const cv=uvRenderToCanvas(mode); return await new Promise(res=>cv.toBlob(res,'image/png')); }
+async function uvPngBlob(mode){ const cv=uvRenderToCanvas(mode); OutDeco.stamp(cv); return await new Promise(res=>cv.toBlob(res,'image/png')); }
 function uvPngDialog(){ const u=uvCur(); if(!u) return; if(UV.mode==='table'){ toast('3Dか星図(2D)を開いてから出力してください','err'); return; }
   openModal('宇宙の画像をPNGで出力',`<p>${UV.mode==='map'?'星図(2D)':'3D'}を、画面と同じ見た目で出力します。</p><div class="formgrid"><div class="full"><label><input type="radio" name="uvpm" value="view" checked> いまの視野</label></div><div class="full"><label><input type="radio" name="uvpm" value="all"> 全体(すべての恒星・惑星が入る範囲)</label></div></div>`,
     [{label:'キャンセル',onClick:closeModal},{label:'出力',cls:'primary',onClick:async()=>{ const m=document.querySelector('input[name="uvpm"]:checked').value; closeModal(); const b=await uvPngBlob(m); downloadBlob(b,String(u.name||'universe').replace(/[\\\/:*?"<>|]/g,'_')+'_宇宙.png'); }}]);
@@ -8004,6 +8005,7 @@ function renderMapToolbar(){
      <button class="btn small" id="canvasBtn" data-tip="キャンバス/解像度|地図の解像度変更と、上下左右へのキャンバス拡張を行います">⤢ キャンバス</button>
      <button class="btn small" id="integrityBtn" data-tip="整合性チェック|国家・行政区画・都市の矛盾を洗い出します">✓ 整合性</button>
      <button class="btn small" id="mapPngBtn" data-tip="PNG出力|地図全体を幅2048pxのPNGで保存します(表示中のズーム・パンには依存しません)。幅を選ぶ場合は「全体PNG」を使います">PNG</button>
+     <button class="btn small" id="shareImgBtn" data-tip="共有用の画像|SNS(Xなど)に載せやすい形の画像を作ります。世界名・年代のラベルとクレジットを入れられ、投稿文の用意とXの投稿画面を開く操作もできます">共有画像</button>
      <button class="btn small" id="mapPngHiBtn" data-tip="全体PNG出力|地図全体を、選んだ幅(1024〜16384px)でPNG出力します。簡易版は「PNG」(幅2048px)">全体PNG</button>
      <button class="btn small" id="mapGlobeBtn" data-tip="3D地球儀|地理設定を行い、この地図を球体として表示します">🌐 3D表示</button>
      <div class="sep"></div>
@@ -8018,6 +8020,7 @@ function renderMapToolbar(){
   document.getElementById('integrityBtn').addEventListener('click', openIntegrityModal);
   document.getElementById('mapPngBtn').addEventListener('click', ()=> exportWholeMap(2048));
   document.getElementById('mapPngHiBtn').addEventListener('click', openExportResolutionModal);
+  document.getElementById('shareImgBtn').addEventListener('click', openShareImageModal);
   document.getElementById('mapGlobeBtn').addEventListener('click', ()=> switchView('globe3d'));
   document.getElementById('stateMgrBtn').addEventListener('click', ()=> openStateManager());
   document.getElementById('canvasBtn').addEventListener('click', openCanvasModal);
@@ -9804,15 +9807,106 @@ function openIntegrityModal(){
   document.querySelectorAll('[data-warn]').forEach(el=> el.addEventListener('click',()=>{ const x=warnings[Number(el.dataset.warn)]; closeModal(); switchView('map'); if(x.x!==undefined&&x.x!==null) setTimeout(()=>centerOnUnit(x.x,x.y,4),60); }));
 }
 
+/* =========================================================
+   v71: 出力の改善(クレジット・年代ラベル・共有用の画像)
+   ・画像・GIF・動画に、小さな「架空世界管理ツール」のクレジットと、タイムラプスの年代ラベルを入れられる(設定は、この端末だけに保存)
+   ・世界データ(atlas-v2)と、画面の表示は変えない。出力する画像にだけ描く
+   ========================================================= */
+const OUT_TOOL_URL='https://kotwonumberthree.github.io/World-Editing-Tool-by-Koni/';
+const OutDeco=(function(){
+  const KEY='atlas-out-deco-v1'; const st={credit:true,pos:'br',yearLabel:true};
+  try{ const r=JSON.parse(localStorage.getItem(KEY)||'null'); if(r&&typeof r==='object'){ if(typeof r.credit==='boolean') st.credit=r.credit; if(r.pos==='bl'||r.pos==='br') st.pos=r.pos; if(typeof r.yearLabel==='boolean') st.yearLabel=r.yearLabel; } }catch(e){}
+  const save=()=>{ try{ localStorage.setItem(KEY,JSON.stringify(st)); }catch(e){} };
+  const LONG='架空世界管理ツール  kotwonumberthree.github.io/World-Editing-Tool-by-Koni', SHORT='架空世界管理ツール';
+  function rr(cx,x,y,w,h,r){ cx.beginPath(); cx.moveTo(x+r,y); cx.lineTo(x+w-r,y); cx.arc(x+w-r,y+r,r,-Math.PI/2,0); cx.lineTo(x+w,y+h-r); cx.arc(x+w-r,y+h-r,r,0,Math.PI/2); cx.lineTo(x+r,y+h); cx.arc(x+r,y+h-r,r,Math.PI/2,Math.PI); cx.lineTo(x,y+r); cx.arc(x+r,y+r,r,Math.PI,Math.PI*1.5); cx.closePath(); }
+  function pill(cx,text,x,y,fs,right,bottom,maxW){
+    cx.font=`600 ${fs}px system-ui,"Hiragino Sans","Yu Gothic",sans-serif`; const pad=fs*.6; let t=text; let tw=cx.measureText(t).width;
+    while(maxW&&tw+pad*2>maxW&&t.length>2){ t=t.slice(0,-2)+'…'; tw=cx.measureText(t).width; }
+    const w=tw+pad*2, h=fs*1.75, rx=right?x-w:x, ry=bottom?y-h:y;
+    cx.fillStyle='rgba(14,17,23,.6)'; rr(cx,rx,ry,w,h,h/2); cx.fill(); cx.fillStyle='rgba(255,255,255,.96)'; cx.textBaseline='middle'; cx.textAlign='left'; cx.fillText(t,rx+pad,ry+h/2+fs*.04);
+  }
+  /* o: {label: 左上に入れる文字(省略で入れない), credit: true/false(省略で設定どおり), pos: 'br'|'bl'} */
+  function stamp(cv,o){
+    o=o||{}; const credit=o.credit===undefined?st.credit:!!o.credit; const label=o.label||''; if(!credit&&!label) return cv;
+    const cx=cv.getContext('2d'); cx.save(); const fs=Math.max(11,Math.round(Math.min(cv.width,cv.height*1.8)*0.0165)), m=Math.round(fs*.8);
+    if(label) pill(cx,label,m,m,fs,false,false,cv.width-m*2);
+    if(credit){ const right=(o.pos||st.pos)==='br'; pill(cx,cv.width>=900?LONG:SHORT,right?cv.width-m:m,cv.height-m,fs,right,true,cv.width-m*2); }
+    cx.restore(); return cv;
+  }
+  /* 画面の表示そのもの(owned=false)は触らず、写しに描く。出力のために新しく作った画像(owned=true)には、そのまま描く */
+  function forDownload(cv,owned){
+    if(!st.credit) return cv; if(owned){ stamp(cv); return cv; }
+    const c2=document.createElement('canvas'); c2.width=cv.width; c2.height=cv.height; c2.getContext('2d').drawImage(cv,0,0); stamp(c2); return c2;
+  }
+  return {get:()=>Object.assign({},st), set:(k,v)=>{ if(k==='credit'||k==='yearLabel') st[k]=!!v; else if(k==='pos'&&(v==='br'||v==='bl')) st.pos=v; save(); document.dispatchEvent(new Event('atlas-out-deco')); }, stamp, forDownload};
+})();
+function renderOutDecoPanel(){
+  const body=document.getElementById('settingsBody'); if(!body) return; let p=document.getElementById('outDecoPanel'); const s=OutDeco.get();
+  const html=`<h3>出力する画像のクレジット(この端末の設定)</h3>
+    <div class="uim-opts">
+      <label><input type="checkbox" id="odCredit" ${s.credit?'checked':''}> 出力する画像・GIF・動画に、クレジットを入れる</label>
+      <label><input type="checkbox" id="odYear" ${s.yearLabel?'checked':''}> タイムラプスに、世界名と年代のラベルを入れる</label>
+    </div>
+    <div class="uim-opts" role="radiogroup" aria-label="クレジットの位置"><span>クレジットの位置:</span>
+      <label><input type="radio" name="odPos" value="br" ${s.pos==='br'?'checked':''}> 右下</label>
+      <label><input type="radio" name="odPos" value="bl" ${s.pos==='bl'?'checked':''}> 左下</label>
+    </div>
+    <div class="lp-note">クレジットは、書き出す画像の隅に小さく入る「架空世界管理ツール」の文字です。画面の表示と、世界のデータは変わりません。この設定はこの端末だけに保存され、世界データや書き出しには含まれません。</div>`;
+  if(!p){ p=document.createElement('div'); p.className='panel'; p.id='outDecoPanel'; const u=document.getElementById('uiModePanel'); if(u&&u.nextSibling) body.insertBefore(p,u.nextSibling); else body.insertBefore(p,body.firstChild); }
+  p.innerHTML=html;
+}
+document.addEventListener('change',(ev)=>{ const t=ev.target; if(!t||!t.closest||!t.closest('#outDecoPanel')) return;
+  if(t.id==='odCredit') OutDeco.set('credit',t.checked); else if(t.id==='odYear') OutDeco.set('yearLabel',t.checked); else if(t.name==='odPos') OutDeco.set('pos',t.value); });
+(function(){ const o=renderSettingsView; renderSettingsView=function(){ const r=o.apply(this,arguments); try{ renderOutDecoPanel(); }catch(e){ console.warn(e); } return r; }; })();
+
+/* ---------- 共有用の画像(X など) ---------- */
+const SHARE_SIZES={x:{w:1600,h:900,label:'横長 16:9(Xのタイムラインに向く)'},sq:{w:1080,h:1080,label:'正方形 1:1'},v:{w:1080,h:1350,label:'縦長 4:5(スマホ向け)'}};
+function shareXLen(t){ let n=0; t=String(t).replace(/https?:\/\/\S+/g,()=>{ n+=23; return ''; }); for(const ch of t){ const c=ch.codePointAt(0); n+=(c<=4351||(c>=8192&&c<=8205)||(c>=8208&&c<=8223)||(c>=8242&&c<=8247))?1:2; } return n; }
+function shareCardCanvas(o){
+  const w=W(), S=SHARE_SIZES[o.size]||SHARE_SIZES.x; const cv=document.createElement('canvas'); cv.width=S.w; cv.height=S.h; const cx=cv.getContext('2d');
+  cx.fillStyle='#0e1117'; cx.fillRect(0,0,S.w,S.h);
+  if(o.range==='view'){ flushRender(); const src=document.getElementById('mapcanvas'); const sa=src.width/src.height, ca=S.w/S.h; let sw=src.width,sh=src.height,sx=0,sy=0; if(sa>ca){ sw=src.height*ca; sx=(src.width-sw)/2; } else { sh=src.width/ca; sy=(src.height-sh)/2; } cx.drawImage(src,sx,sy,sw,sh,0,0,S.w,S.h); }
+  else { const ar=w.extentW/w.extentH, ca=S.w/S.h; let dw,dh; if(ar>=ca){ dw=S.w; dh=Math.round(S.w/ar); } else { dh=S.h; dw=Math.round(S.h*ar); } const m=wholeMapCanvas(Math.max(16,dw),1); { const p=m.getContext('2d').getImageData(0,Math.floor(m.height/2),1,1).data; cx.fillStyle='rgb('+p[0]+','+p[1]+','+p[2]+')'; cx.fillRect(0,0,S.w,S.h); } cx.drawImage(m,Math.round((S.w-dw)/2),Math.round((S.h-dh)/2),dw,dh); }
+  const nm=(w.name||'').trim(); OutDeco.stamp(cv,{label:o.label?((nm?nm+' ・ ':'')+dateLabel(w,w.currentYear,w.currentMonth,w.currentDay)):'',credit:o.credit});
+  return cv;
+}
+function openShareImageModal(){
+  const w=W(); if(!w){ toast('先に世界を開いてください','err'); return; } const s=OutDeco.get();
+  const nm=(w.name||'世界').trim(); const defText=`「${nm}」${yearLabel(w.currentYear,w)}の世界地図です。\n#架空世界 #架空地図 #ワールドビルディング\n作成ツール: ${OUT_TOOL_URL}`;
+  const body=`<div class="helpbox" style="margin-bottom:8px;">SNSに載せやすい形の画像を作ります。世界名と年代のラベル・クレジットを入れられます。画像は端末で作られ、どこにも送られません。</div>
+  <div class="formgrid">
+    <div><label>範囲</label><select id="shRange"><option value="all">地図全体</option><option value="view">いまの表示(切り抜き)</option></select></div>
+    <div><label>大きさ・形</label><select id="shSize">${Object.entries(SHARE_SIZES).map(([k,v])=>`<option value="${k}">${esc(v.label)} ${v.w}×${v.h}</option>`).join('')}</select></div>
+    <div class="full" style="display:flex;gap:16px;flex-wrap:wrap;"><label class="lp-chk"><input type="checkbox" id="shLabel" checked>世界名と年代のラベル</label><label class="lp-chk"><input type="checkbox" id="shCredit" ${s.credit?'checked':''}>クレジット</label></div>
+  </div>
+  <div style="margin:8px 0;text-align:center;"><canvas id="shPrev" style="max-width:100%;max-height:34vh;border:1px solid var(--line);border-radius:6px;"></canvas></div>
+  <label>投稿文(X用・編集できます)</label><textarea id="shText" rows="4" style="width:100%;">${esc(defText)}</textarea><div id="shCount" style="font-size:12px;text-align:right;"></div>
+  <div class="lp-note">Xの投稿画面には、画像を自動では付けられません。先に「画像を保存」してから、投稿画面で添付してください。スマホでは「共有…」から、そのままXのアプリに画像を渡せます。</div>`;
+  const canShare=!!(navigator.share&&navigator.canShare);
+  openModal('共有用の画像を作る', body, [{label:'閉じる',onClick:closeModal},{label:'投稿文をコピー',id:'shCopy',onClick:()=>{ const t=document.getElementById('shText').value; (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('投稿文をコピーしました'),()=>{ const e=document.getElementById('shText'); e.select(); try{ document.execCommand('copy'); toast('投稿文をコピーしました'); }catch(_){ toast('コピーできませんでした。手動でコピーしてください','err'); } }); }},
+    {label:'Xの投稿画面を開く',id:'shX',onClick:()=>{ const t=document.getElementById('shText').value; window.open('https://x.com/intent/post?text='+encodeURIComponent(t),'_blank','noopener'); }},
+    ...(canShare?[{label:'共有…',id:'shShare',onClick:async()=>{ try{ const blob=await shBlob(); const f=new File([blob],shName(),{type:'image/png'}); if(navigator.canShare({files:[f]})) await navigator.share({files:[f],text:document.getElementById('shText').value}); else toast('この端末では、画像の共有に対応していません。「画像を保存」を使ってください','err'); }catch(e){ if(e&&e.name!=='AbortError') toast('共有できませんでした','err'); } }}]:[]),
+    {label:'画像を保存',id:'shSave',cls:'primary',onClick:async()=>{ try{ downloadBlob(await shBlob(),shName()); toast('共有用の画像を保存しました'); }catch(e){ toast('画像の生成に失敗しました','err'); } }}]);
+  { const ids={'投稿文をコピー':'shCopy','Xの投稿画面を開く':'shX','共有…':'shShare','画像を保存':'shSave'}; document.querySelectorAll('#modalFoot button').forEach(b=>{ if(ids[b.textContent]) b.id=ids[b.textContent]; }); }
+  const $=(id)=>document.getElementById(id);
+  const opts=()=>({range:$('shRange').value,size:$('shSize').value,label:$('shLabel').checked,credit:$('shCredit').checked});
+  const shName=()=>(w.name||'map')+'_'+w.currentYear+'_share_'+$('shSize').value+'.png';
+  const shBlob=()=>new Promise((ok,ng)=>shareCardCanvas(opts()).toBlob(b=>b?ok(b):ng(new Error('blob')),'image/png'));
+  const draw=()=>{ try{ const cv=shareCardCanvas(opts()); const p=$('shPrev'); p.width=cv.width; p.height=cv.height; p.getContext('2d').drawImage(cv,0,0); }catch(e){ console.error(e); toast('プレビューの生成に失敗しました','err'); } };
+  const cnt=()=>{ const n=shareXLen($('shText').value); const e=$('shCount'); e.textContent=n+' / 280'+(n>280?'(Xの上限を超えています)':''); e.style.color=n>280?'var(--danger)':''; };
+  ['shRange','shSize','shLabel'].forEach(id=>$(id).addEventListener('change',draw)); $('shCredit').addEventListener('change',()=>{ draw(); });
+  $('shText').addEventListener('input',cnt); draw(); cnt();
+}
+
 /* ---------- PNG出力 ---------- */
-function triggerDownloadCanvas(cv,name){ cv.toBlob(b=>{ if(!b){ toast('画像の生成に失敗しました(サイズが大きすぎる可能性)','err'); return; } const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); }, 'image/png'); }
+function triggerDownloadCanvas(cv,name,owned){ cv=OutDeco.forDownload(cv,!!owned); cv.toBlob(b=>{ if(!b){ toast('画像の生成に失敗しました(サイズが大きすぎる可能性)','err'); return; } const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); }, 'image/png'); }
 function exportMapImage(factor){
   factor=factor||1; const w=W(); const src=document.getElementById('mapcanvas');
   if(factor===1){ flushRender(); triggerDownloadCanvas(src,(w.name||'map')+'_'+w.currentYear+'.png'); return; }
   const cw=src.width*factor, ch=src.height*factor; if(cw>16384||ch>16384||cw*ch>268e6){ toast('出力サイズが大きすぎます(最大16384px/辺)','err'); return; }
   const cv=document.createElement('canvas'); cv.width=cw; cv.height=ch;
   renderBase(cv.getContext('2d'), cw, ch, {scale:MapView.scale*factor, offX:MapView.offX*factor, offY:MapView.offY*factor, fitScale:MapView.fitScale, activeLayers:MapView.activeLayers}, {own:true});
-  triggerDownloadCanvas(cv,(w.name||'map')+'_x'+factor+'.png');
+  triggerDownloadCanvas(cv,(w.name||'map')+'_x'+factor+'.png',true);
 }
 Wrap.tiles=1;
 /* v53: 全体のPNGの画像を作って返す(1周期を、つなげる世界では横に N 回並べる。N は 1〜8、つなげない世界では常に 1) */
@@ -9828,16 +9922,18 @@ function exportWholeMap(width,tiles){
   if(width*N>16384||height>16384||width*N*height>268e6){ toast('出力サイズが大きすぎます(最大16384px/辺)','err'); return; }
   const cv=document.createElement('canvas'); cv.width=width*N; cv.height=height;
   const prog=showProgress('地図全体を描画中…');
-  setTimeout(()=>{ try{ renderBase(cv.getContext('2d'), cv.width, height, {scale, offX:0, offY:0, fitScale:MapView.fitScale, activeLayers:MapView.activeLayers}, {own:true}); triggerDownloadCanvas(cv,(w.name||'map')+'_'+w.currentYear+'_'+width+'px'+(N>1?'_x'+N:'')+'.png'); }catch(e){ toast('出力に失敗: '+e.message,'err'); } prog.close(); },30);
+  setTimeout(()=>{ try{ renderBase(cv.getContext('2d'), cv.width, height, {scale, offX:0, offY:0, fitScale:MapView.fitScale, activeLayers:MapView.activeLayers}, {own:true}); triggerDownloadCanvas(cv,(w.name||'map')+'_'+w.currentYear+'_'+width+'px'+(N>1?'_x'+N:'')+'.png',true); }catch(e){ toast('出力に失敗: '+e.message,'err'); } prog.close(); },30);
 }
 function openExportResolutionModal(){
   const w=W();
   const body=`<p class="view-sub">地図全体(キャンバス全域)を、指定した幅のPNGで出力します。現在の年代・表示レイヤーが反映されます。</p>
     <div class="mini-btn-row" style="flex-direction:column;align-items:stretch;">${[1024,2048,4096,8192,16384].map(v=>`<button class="btn" data-exw="${v}">幅 ${v}px(高さ ${Math.round(w.extentH/w.extentW*v)}px)</button>`).join('')}</div>
     ${wrapOn(w)?`<div class="lp-row" style="margin-top:8px;"><span>横に並べる回数(つなげた表示のまま)</span><select id="exTiles">${[1,2,3,4].map(n=>`<option value="${n}"${(Wrap.tiles||1)===n?' selected':''}>${n}${n===1?'(1周期)':''}</option>`).join('')}</select></div>`:''}
+    <label class="lp-chk" style="margin-top:8px;"><input type="checkbox" id="exCredit"> クレジット(架空世界管理ツール)を画像の隅に入れる</label>
     <hr><div class="mini-btn-row"><button class="btn small" data-exp="2">現在の表示 ×2</button><button class="btn small" data-exp="4">現在の表示 ×4</button></div>
     <small class="hint">最大 16384px/辺。ベクターは出力サイズに合わせて再描画されます。</small>`;
   openModal('PNG出力(全体)', body, [{label:'閉じる', onClick:closeModal}]);
+  { const c=document.getElementById('exCredit'); if(c){ c.checked=OutDeco.get().credit; c.addEventListener('change',()=>OutDeco.set('credit',c.checked)); } }
   document.querySelectorAll('[data-exw]').forEach(b=> b.addEventListener('click',()=>{ const sel=document.getElementById('exTiles'); if(sel) Wrap.tiles=Number(sel.value)||1; closeModal(); exportWholeMap(Number(b.dataset.exw), Wrap.tiles); }));
   document.querySelectorAll('[data-exp]').forEach(b=> b.addEventListener('click',()=>{ closeModal(); exportMapImage(Number(b.dataset.exp)); }));
 }
@@ -11060,6 +11156,7 @@ function openTimelapseExportModal(){
       <div id="texGifDither"><label>ディザリング</label><select id="texDither"><option value="1" selected>あり</option><option value="0">なし</option></select></div>
       <div id="texVidOpt" style="display:none"><label>動画の画質</label><select id="texVq"><option value="0.1">低</option><option value="0.15" selected>標準</option><option value="0.2">高</option></select></div>
     </div>
+    <div class="formgrid"><div class="full"><label>画像に入れるもの(この端末の設定)</label><div style="display:flex;gap:16px;flex-wrap:wrap;"><label class="lp-chk"><input type="checkbox" id="texYearLbl"> 世界名と年代のラベル</label><label class="lp-chk"><input type="checkbox" id="texCredit"> クレジット(架空世界管理ツール)</label></div></div></div>
     <div class="view-sub" id="texElevNote" style="display:none"></div>
     <div class="view-sub" id="texEst"></div>
     <small class="hint">フレーム数が多い/解像度が高いほど時間がかかります。最大500フレームまで。生成中はこのウィンドウを閉じないでください。動画はフレームごとの表示時間を正確に指定して書き出します(実時間では再生しません)。</small>
@@ -11070,6 +11167,7 @@ function openTimelapseExportModal(){
     {label:'書き出し開始', cls:'primary', onClick: startTimelapseExport},
   ]);
   tlWireExportModal();
+  { const _o=OutDeco.get(), y=document.getElementById('texYearLbl'), c=document.getElementById('texCredit'); if(y&&c){ y.checked=_o.yearLabel; c.checked=_o.credit; y.addEventListener('change',()=>OutDeco.set('yearLabel',y.checked)); c.addEventListener('change',()=>OutDeco.set('credit',c.checked)); } }
   const upd=()=>{ const n=document.getElementById('texElevNote'), m=document.getElementById('texMode'); if(!n||!m) return; if(m.value!=='3d'){ n.style.display='none'; return; } const i=globeElevInfo(W()); const t=globeElevText(W()); n.textContent='標高の反映(3D地球儀): '+(t?t.replace('標高は表示されません','出力にも標高は反映されません')+'。':'反映されます(高さ倍率 '+Number(i.strength).toFixed(3)+')。'); n.style.display=''; };
   const m=document.getElementById('texMode'); if(m){ m.addEventListener('change',upd); upd(); }
 }
@@ -11118,6 +11216,7 @@ async function startTimelapseExport(){
         renderBase(cv.getContext('2d'), resW, resH, {scale:resW/w.extentW, offX:0, offY:0, fitScale:MapView.fitScale, activeLayers:MapView.activeLayers}, {own:true});
         if(texWar){ const sv={a:Mil.active,w:Mil.warId,t:Mil.t}; Mil.active=true; Mil.warId=texWar; Mil.t=dateOrd(dates[i].y,dates[i].m,dates[i].d)*1440; try{ milDraw(cv.getContext('2d'),resW/w.extentW,cv,0,0); }finally{ Mil.active=sv.a; Mil.warId=sv.w; Mil.t=sv.t; } }
       }
+      { const _od=OutDeco.get(); OutDeco.stamp(cv,{label:_od.yearLabel?(((w.name||'').trim()?(w.name||'').trim()+' ・ ':'')+(unit==='year'?yearLabel(years[i],w):dateLabel(w,dates[i].y,dates[i].m,dates[i].d))):'',credit:_od.credit}); }   /* v71: 年代ラベル・クレジット(出力の画像にだけ描く) */
       frames.push(cv);
       setLbl(`フレームを生成中… ${i+1}/${years.length}`);
       await new Promise(r=>setTimeout(r,0));
@@ -11586,6 +11685,204 @@ function openNewWorldModal(){
 }
 
 
+/* =========================================================
+   v70: 画像(PNG・JPEG・WebP など)から、世界データ(atlas-v2)を作る
+   ・画像の色ごとに地形を割り当て、1つの世界の地形タイルにする。世界データの形式(atlas-v2)は変えない
+   ・出力は2つ: 「この世界として開く」(新しい世界として読み込む)・「atlas-v2として保存」(JSONファイル)
+   ========================================================= */
+const IMGW={bmp:null,sw:0,sh:0,fname:'',W:0,H:0,pal:null,thumb:null,asg:[],opt:null,busy:false,doc:null,docSig:''};
+const imgwYield=()=>new Promise(r=>setTimeout(r,0));
+const imgwHex=(c)=>'#'+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+const imgwRgb=(h)=>{ const m=/^#?([0-9a-f]{6})$/i.exec(h||''); const n=m?parseInt(m[1],16):0; return [n>>16,(n>>8)&255,n&255]; };
+const imgwD2=(a,b)=>{ const r=a[0]-b[0],g=a[1]-b[1],l=a[2]-b[2]; return r*r+g*g+l*l; };
+const IMGW_OCEAN=['sea','shallow','lake'];
+function imgwStd(){ return DEFAULT_TERRAIN.map(t=>({id:t.id,name:t.name,rid:t.rid,c:imgwRgb(t.color),ocean:IMGW_OCEAN.includes(t.id)})); }
+function imgwTarget(){
+  const m=document.getElementById('iwSize').value; let W=IMGW.sw,H=IMGW.sh;
+  if(m==='h'){ W=Math.round(W/2); H=Math.round(H/2); } else if(m==='q'){ W=Math.round(W/4); H=Math.round(H/4); }
+  else if(m==='w'){ const w=Math.round(Number(document.getElementById('iwW').value)); if(w>=1){ H=Math.round(IMGW.sh*w/IMGW.sw); W=w; } }
+  return {W:Math.max(1,W),H:Math.max(1,H)};
+}
+function imgwSizeErr(t){
+  if(t.W<16||t.H<16) return '地図が小さすぎます(幅・高さとも16px以上にしてください)';
+  if(t.W>MAP_MAX_SIDE||t.H>MAP_MAX_SIDE||t.W*t.H>MAP_PX_HARD_CAP) return '地図が大きすぎます(最大 16384×16384)。大きさを小さくしてください';
+  return '';
+}
+function imgwMakeReader(W,H){
+  const rows=Math.max(1,Math.min(512,Math.floor(3e6/W))); const cv=document.createElement('canvas'); cv.width=W; cv.height=rows;
+  const cx=cv.getContext('2d',{willReadFrequently:true}); cx.imageSmoothingEnabled=false; const ry=IMGW.sh/H;
+  return (y0)=>{ const h=Math.min(rows,H-y0); cx.clearRect(0,0,W,rows); cx.drawImage(IMGW.bmp,0,y0*ry,IMGW.sw,h*ry,0,0,W,h); return {h,d:cx.getImageData(0,0,W,h).data}; };
+}
+/* 画像全体の色を数える(同じ色が6万種を超えたら、各色5bitのまとまりで数える=写真向け) */
+async function imgwScan(W,H,prog){
+  const rd=imgwMakeReader(W,H); let ex=new Map(), q=null, trans=0;
+  const toQ=()=>{ const o={n:new Uint32Array(32768),r:new Float64Array(32768),g:new Float64Array(32768),b:new Float64Array(32768)};
+    ex.forEach((c,k)=>{ const r=k>>16,g=(k>>8)&255,b=k&255,i=((r>>3)<<10)|((g>>3)<<5)|(b>>3); o.n[i]+=c; o.r[i]+=r*c; o.g[i]+=g*c; o.b[i]+=b*c; }); ex=null; return o; };
+  for(let y=0;y<H;){
+    const {h,d}=rd(y); const n=W*h;
+    for(let p=0,i=0;p<n;p++,i+=4){
+      if(d[i+3]<128){ trans++; continue; } const r=d[i],g=d[i+1],b=d[i+2];
+      if(!q){ const k=(r<<16)|(g<<8)|b; ex.set(k,(ex.get(k)||0)+1); if(ex.size>60000) q=toQ(); }
+      else { const k=((r>>3)<<10)|((g>>3)<<5)|(b>>3); q.n[k]++; q.r[k]+=r; q.g[k]+=g; q.b[k]+=b; }
+    }
+    y+=h; prog(Math.round(y/H*100)); await imgwYield();
+  }
+  const entries=[];
+  if(!q) ex.forEach((c,k)=>entries.push({c:[k>>16,(k>>8)&255,k&255],n:c,key:k}));
+  else for(let k=0;k<32768;k++) if(q.n[k]) entries.push({c:[q.r[k]/q.n[k],q.g[k]/q.n[k],q.b[k]/q.n[k]],n:q.n[k],key:k});
+  return {entries,quant:!!q,trans,total:W*H};
+}
+/* 近い色をまとめて、地形の候補(クラスタ)にする。多い色から順に中心にする */
+function imgwSegD2(p,a,b){ const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], l=ab[0]*ab[0]+ab[1]*ab[1]+ab[2]*ab[2]; let t=l?((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/l:0; t=Math.max(0,Math.min(1,t)); return imgwD2(p,[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t]); }
+function imgwCluster(sc,tol,maxT,minShare,blend){
+  const E=sc.entries; E.sort((a,b)=>b.n-a.n); let cl=[]; const t2=tol*tol;
+  for(const e of E){ let best=-1,bd=Infinity; for(let i=0;i<cl.length;i++){ const d=imgwD2(e.c,cl[i].c); if(d<bd){ bd=d; best=i; } }
+    if(best>=0&&(bd<=t2||cl.length>=maxT)){ e.ci=best; cl[best].n+=e.n; } else { e.ci=cl.length; cl.push({c:e.c.map(Math.round),n:e.n}); } }
+  const solid=sc.total-sc.trans, solidShare=(p)=>solid*p, minN=Math.max(1,Math.ceil(solid*minShare/100)); const big=cl.map(c=>c.n>=minN);
+  if(blend){ cl.forEach((c,i)=>{ if(!big[i]||c.n>=solidShare(0.01)) return; for(let a=0;a<cl.length;a++){ if(a===i||cl[a].n<c.n*2) continue; for(let b=a+1;b<cl.length;b++){ if(b===i||cl[b].n<c.n*2) continue; if(imgwSegD2(c.c,cl[a].c,cl[b].c)<=900){ big[i]=false; return; } } } }); }
+  if(!big.some(Boolean)) big[0]=true;
+  if(big.some(b=>!b)){ const kept=[]; const idx=new Array(cl.length).fill(-1); cl.forEach((c,i)=>{ if(big[i]){ idx[i]=kept.length; kept.push({c:c.c,n:0}); } });
+    for(const e of E){ let ni=idx[e.ci]; if(ni<0){ let bd=Infinity; kept.forEach((k,i)=>{ const d=imgwD2(e.c,k.c); if(d<bd){ bd=d; ni=i; } }); } e.ci=ni; kept[ni].n+=e.n; } cl=kept; }
+  const ord=cl.map((c,i)=>i).sort((a,b)=>cl[b].n-cl[a].n), rank=new Array(cl.length); ord.forEach((o,r)=>{ rank[o]=r; });
+  E.forEach(e=>{ e.ci=rank[e.ci]; }); const out=ord.map(o=>cl[o]);
+  const classify=sc.quant?(()=>{ const t=new Uint8Array(32768).fill(255); E.forEach(e=>{ t[e.key]=e.ci; }); return (r,g,b)=>t[((r>>3)<<10)|((g>>3)<<5)|(b>>3)]; })()
+    :(()=>{ const m=new Map(); E.forEach(e=>m.set(e.key,e.ci)); return (r,g,b)=>m.get((r<<16)|(g<<8)|b); })();
+  const nearest=(r,g,b)=>{ let bi=0,bd=Infinity; out.forEach((k,i)=>{ const d=imgwD2([r,g,b],k.c); if(d<bd){ bd=d; bi=i; } }); return bi; };
+  return {cl:out, cls:(r,g,b)=>{ const v=classify(r,g,b); return (v===undefined||v===255)?nearest(r,g,b):v; }, solid};
+}
+function imgwDefaultAsg(pal,mode){
+  const std=imgwStd();
+  return pal.cl.map((k,i)=>{ let bs=std[0],bd=Infinity; std.forEach(s=>{ const d=imgwD2(k.c,s.c); if(d<bd){ bd=d; bs=s; } });
+    const useStd=(bd<=144)||mode==='std';
+    return useStd?{m:'s',sid:bs.id,name:'画像の色 '+imgwHex(k.c),ocean:bs.ocean}:{m:'n',sid:bs.id,name:'画像の色 '+imgwHex(k.c),ocean:bs.ocean}; });
+}
+function imgwAsgColor(i){ const a=IMGW.asg[i]; if(!a||a.m==='u') return null; if(a.m==='n') return IMGW.pal.cl[i].c; const s=imgwStd().find(t=>t.id===a.sid); return s?s.c:null; }
+function imgwRenderPrev(){
+  const cv=document.getElementById('iwPrevOut'); if(!cv||!IMGW.thumb) return; const T=IMGW.thumb; cv.width=T.w; cv.height=T.h;
+  const cx=cv.getContext('2d'); const im=cx.createImageData(T.w,T.h); const d=im.data; const cols=IMGW.asg.map((a,i)=>imgwAsgColor(i));
+  const tr=document.getElementById('iwTrans').value==='sea'?imgwStd().find(s=>s.id==='sea').c:null;
+  for(let p=0;p<T.idx.length;p++){ const v=T.idx[p]; const c=v===255?tr:cols[v]; const o=p*4;
+    if(c){ d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; } else { const g=(((p%T.w)>>3)+(Math.floor(p/T.w)>>3))&1?150:120; d[o]=d[o+1]=d[o+2]=g; } d[o+3]=255; }
+  cx.putImageData(im,0,0);
+}
+function imgwBuildThumb(){
+  const t=imgwTarget(); const M=340, s=Math.min(1,M/Math.max(t.W,t.H)); const w=Math.max(1,Math.round(t.W*s)), h=Math.max(1,Math.round(t.H*s));
+  const cv=document.createElement('canvas'); cv.width=w; cv.height=h; const cx=cv.getContext('2d',{willReadFrequently:true}); cx.imageSmoothingEnabled=false; cx.drawImage(IMGW.bmp,0,0,w,h);
+  const d=cx.getImageData(0,0,w,h).data; const idx=new Uint8Array(w*h);
+  for(let p=0,i=0;p<idx.length;p++,i+=4) idx[p]=d[i+3]<128?255:IMGW.pal.cls(d[i],d[i+1],d[i+2]);
+  IMGW.thumb={w,h,idx};
+  const oc=document.getElementById('iwPrevIn'); if(oc){ oc.width=w; oc.height=h; const o=oc.getContext('2d'); o.imageSmoothingEnabled=false; o.drawImage(IMGW.bmp,0,0,w,h); }
+}
+function imgwAsgRowsHtml(){
+  const opts='<option value="n">新しい地形を作る(色を保つ)</option><option value="u">未設定(何も描かない)</option>'+DEFAULT_TERRAIN.map(t=>`<option value="s:${t.id}">${esc(t.name)}</option>`).join('');
+  return IMGW.pal.cl.map((k,i)=>{ const a=IMGW.asg[i]; const v=a.m==='s'?'s:'+a.sid:a.m;
+    return `<div class="imgw-row" data-i="${i}" style="display:grid;grid-template-columns:22px 92px 48px 1fr;gap:6px;align-items:center;padding:3px 0;border-bottom:1px solid var(--line);">
+      <span style="width:20px;height:20px;border:1px solid var(--line);background:${imgwHex(k.c)};display:inline-block;"></span>
+      <span style="font-family:var(--font-mono);font-size:12px;">${imgwHex(k.c)}</span>
+      <span style="font-size:11px;opacity:.75;text-align:right;">${(k.n/IMGW.pal.solid*100).toFixed(k.n/IMGW.pal.solid<0.01?2:1)}%</span>
+      <span style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;"><select class="iw-sel" style="min-width:140px;flex:1;">${opts.replace(`value="${v}"`,`value="${v}" selected`)}</select>
+        <span class="iw-new" style="display:${a.m==='n'?'flex':'none'};gap:4px;align-items:center;width:100%;"><input class="iw-name" value="${esc(a.name)}" style="flex:1;min-width:0;" aria-label="地形の名前"><label class="lp-chk" style="white-space:nowrap;"><input type="checkbox" class="iw-oc" ${a.ocean?'checked':''}>海洋</label></span></span>
+    </div>`; }).join('');
+}
+function imgwSetFoot(list){ const f=document.getElementById('modalFoot'); if(!f) return; f.innerHTML=''; list.forEach(b=>{ const x=document.createElement('button'); x.className='btn'+(b.cls?' '+b.cls:''); x.textContent=b.label; x.id=b.id||''; x.addEventListener('click',b.onClick); f.appendChild(x); }); }
+function imgwMsg(t,err){ const e=document.getElementById('iwMsg'); if(e){ e.textContent=t||''; e.style.color=err?'var(--danger)':''; } }
+function openImageWorldModal(){
+  Object.assign(IMGW,{bmp:null,pal:null,thumb:null,asg:[],doc:null,docSig:'',busy:false});
+  const body=`<div class="helpbox" style="margin-bottom:8px;">画像(PNG・JPEG・WebP・GIF・BMP など)の<b>色ごとに地形を割り当てて</b>、1つの世界にします。作った世界は、そのまま開くことも、世界データ(atlas-v2のJSON)として保存することもできます。画像のピクセルがそのまま地図のピクセルになります。</div>
+  <div class="formgrid">
+    <div class="full"><label>画像ファイル</label><input type="file" id="iwFile" accept="image/*"></div>
+    <div class="full" id="iwOpts" style="display:none;"><div class="formgrid">
+      <div class="full"><label>世界名</label><input id="iwName"></div>
+      <div><label>地図の大きさ</label><select id="iwSize"><option value="o">画像と同じ大きさ</option><option value="h">縦横とも1/2</option><option value="q">縦横とも1/4</option><option value="w">幅を指定</option></select></div>
+      <div><label id="iwSizeLbl">結果の大きさ</label><input type="number" id="iwW" min="16" value="2048" style="display:none;" aria-label="幅(px)"><div id="iwSizeNote" style="font-size:12px;opacity:.8;padding-top:6px;"></div></div>
+      <div><label>色のまとめ具合(0〜80。大きいほど、近い色を1つにまとめます)</label><input type="number" id="iwTol" min="0" max="80" value="12"></div>
+      <div><label>地形の数の上限(最大200)</label><input type="number" id="iwMax" min="2" max="200" value="32"></div>
+      <div><label>ごく少ない色を無視(全体に対する%)</label><select id="iwMin"><option value="0">無視しない</option><option value="0.01">0.01%未満</option><option value="0.05" selected>0.05%未満</option><option value="0.2">0.2%未満</option><option value="1">1%未満</option></select></div>
+      <div><label>透明な部分</label><select id="iwTrans"><option value="u">未設定にする</option><option value="sea">海にする</option></select></div>
+      <div class="full"><label class="lp-chk"><input type="checkbox" id="iwWrap">左右の端をつなげる(地図の右端と左端が続く世界のとき)</label></div>
+      <div class="full"><button class="btn primary" id="iwScanBtn">色を調べる</button> <span id="iwMsg" style="font-size:12px;margin-left:6px;"></span></div>
+    </div></div>
+    <div class="full" id="iwRes" style="display:none;">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0;"><div><div style="font-size:11px;opacity:.7;">元の画像</div><canvas id="iwPrevIn" style="max-width:240px;max-height:170px;border:1px solid var(--line);"></canvas></div><div><div style="font-size:11px;opacity:.7;">地形にした結果(確認用)</div><canvas id="iwPrevOut" style="max-width:240px;max-height:170px;border:1px solid var(--line);"></canvas></div></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0;"><b style="font-size:13px;">色ごとの地形</b><button class="btn small" id="iwAllNew">すべて新しい地形にする</button><button class="btn small" id="iwAllStd">近い標準の地形に合わせる</button></div>
+      <div id="iwRows" style="max-height:34vh;overflow-y:auto;border-top:1px solid var(--line);"></div>
+      <div id="iwSum" style="font-size:12px;opacity:.8;margin-top:6px;"></div>
+    </div>
+  </div>`;
+  openModal('画像から世界を作る', body, [{label:'閉じる', onClick:closeModal}]);
+  const $=(id)=>document.getElementById(id);
+  const sizeNote=()=>{ if(!IMGW.bmp) return; const t=imgwTarget(); const e=imgwSizeErr(t); $('iwW').style.display=$('iwSize').value==='w'?'':'none'; $('iwSizeNote').textContent='→ '+t.W+' × '+t.H+' px'+(e?'(大きすぎ・小さすぎ)':''); $('iwSizeNote').style.color=e?'var(--danger)':''; };
+  const invalidate=()=>{ if(IMGW.pal){ IMGW.pal=null; IMGW.doc=null; $('iwRes').style.display='none'; imgwSetFoot([{label:'閉じる',onClick:closeModal}]); imgwMsg('設定を変えたので、もう一度「色を調べる」を押してください'); } };
+  $('iwFile').addEventListener('change', async (e)=>{
+    const f=e.target.files&&e.target.files[0]; if(!f) return; imgwMsg('');
+    try{ let bmp; try{ bmp=await createImageBitmap(f); }catch(_){ bmp=await new Promise((ok,ng)=>{ const u=URL.createObjectURL(f), im=new Image(); im.onload=()=>ok(im); im.onerror=()=>ng(new Error('decode')); im.src=u; }); }
+      IMGW.bmp=bmp; IMGW.lossy=/jpe?g|webp/i.test(f.type||f.name); IMGW.sw=bmp.width||bmp.naturalWidth; IMGW.sh=bmp.height||bmp.naturalHeight; IMGW.fname=f.name.replace(/\.[^.]+$/,'');
+      $('iwOpts').style.display=''; $('iwName').value=IMGW.fname||'画像の世界'; $('iwRes').style.display='none'; IMGW.pal=null;
+      const fit=IMGW.sw>MAP_MAX_SIDE||IMGW.sh>MAP_MAX_SIDE||IMGW.sw*IMGW.sh>MAP_PX_HARD_CAP; if(fit){ $('iwSize').value='w'; $('iwW').value=Math.floor(Math.min(16384,MAP_MAX_SIDE*IMGW.sw/Math.max(IMGW.sw,IMGW.sh),Math.sqrt(MAP_PX_HARD_CAP*IMGW.sw/IMGW.sh))); } else { $('iwSize').value='o'; }
+      $('iwTol').value=IMGW.lossy?24:12; $('iwMin').value=IMGW.lossy?'0.2':'0.05'; if(IMGW.lossy) imgwMsg('JPEG・WebPは、圧縮でできた中間の色が混じるので、色をまとめる設定を強めにしました(あとで変えられます)'); $('iwSizeLbl').textContent='元の画像: '+IMGW.sw+' × '+IMGW.sh+' px'; sizeNote(); imgwSetFoot([{label:'閉じる',onClick:closeModal}]);
+    }catch(err){ console.error(err); imgwMsg('この画像は読み込めませんでした(対応していない形式か、壊れています)',true); }
+  });
+  ['iwSize','iwW','iwTol','iwMax','iwMin'].forEach(id=>$(id).addEventListener('change',()=>{ sizeNote(); invalidate(); }));
+  $('iwTrans').addEventListener('change',()=>{ imgwRenderPrev(); });
+  $('iwScanBtn').addEventListener('click', async ()=>{
+    if(!IMGW.bmp||IMGW.busy) return; const t=imgwTarget(); const er=imgwSizeErr(t); if(er){ imgwMsg(er,true); return; }
+    const tol=Math.max(0,Math.min(80,Number($('iwTol').value)||0)), maxT=Math.max(2,Math.min(200,Math.round(Number($('iwMax').value))||32)), minS=Number($('iwMin').value)||0;
+    IMGW.busy=true; $('iwScanBtn').disabled=true; imgwMsg('色を調べています… 0%');
+    try{
+      const sc=await imgwScan(t.W,t.H,(p)=>imgwMsg('色を調べています… '+p+'%'));
+      if(!sc.entries.length){ imgwMsg('色が見つかりません(画像がすべて透明です)',true); return; }
+      const pal=imgwCluster(sc,tol,maxT,minS,!!IMGW.lossy); IMGW.pal=pal; IMGW.W=t.W; IMGW.H=t.H; IMGW.asg=imgwDefaultAsg(pal,'new'); IMGW.opt={tol,maxT,minS,trans:sc.trans,quant:sc.quant};
+      imgwBuildThumb(); $('iwRows').innerHTML=imgwAsgRowsHtml(); $('iwRes').style.display=''; imgwRenderPrev(); imgwSum();
+      imgwMsg('色を調べました('+pal.cl.length+'色'+(sc.quant?'・色が多い画像なので、近い色をまとめて数えました':'')+')');
+      imgwSetFoot([{label:'閉じる',onClick:closeModal},{label:'atlas-v2として保存',id:'iwSave',onClick:()=>imgwFinish('save')},{label:'この世界として開く',id:'iwOpen',cls:'primary',onClick:()=>imgwFinish('open')}]);
+    }catch(err){ console.error(err); imgwMsg('色の調査に失敗しました: '+(err&&err.message||err),true); }
+    finally{ IMGW.busy=false; const b=$('iwScanBtn'); if(b) b.disabled=false; }
+  });
+  const reRows=()=>{ $('iwRows').innerHTML=imgwAsgRowsHtml(); imgwRenderPrev(); imgwSum(); IMGW.doc=null; };
+  $('iwAllNew').addEventListener('click',()=>{ if(!IMGW.pal) return; IMGW.asg=imgwDefaultAsg(IMGW.pal,'new'); reRows(); });
+  $('iwAllStd').addEventListener('click',()=>{ if(!IMGW.pal) return; IMGW.asg=imgwDefaultAsg(IMGW.pal,'std'); reRows(); });
+  $('iwRows').addEventListener('change',(e)=>{
+    const row=e.target.closest('.imgw-row'); if(!row) return; const i=Number(row.dataset.i); const a=IMGW.asg[i]; IMGW.doc=null;
+    if(e.target.classList.contains('iw-sel')){ const v=e.target.value; if(v==='n'||v==='u') a.m=v; else { a.m='s'; a.sid=v.slice(2); } row.querySelector('.iw-new').style.display=a.m==='n'?'flex':'none'; }
+    else if(e.target.classList.contains('iw-name')) a.name=e.target.value; else if(e.target.classList.contains('iw-oc')) a.ocean=e.target.checked;
+    imgwRenderPrev(); imgwSum();
+  });
+}
+function imgwSum(){ const e=document.getElementById('iwSum'); if(!e||!IMGW.pal) return; const nn=IMGW.asg.filter(a=>a.m==='n').length, uu=IMGW.asg.filter(a=>a.m==='u').length;
+  const tot=DEFAULT_TERRAIN.length+nn; e.textContent='地図 '+IMGW.W+' × '+IMGW.H+' px。新しく作る地形 '+nn+' 種(標準の '+DEFAULT_TERRAIN.length+' 種は、そのまま使えます)'+(uu?'、未設定にする色 '+uu+' 色':'')+(tot>255?'。地形は全部で255種までです。数を減らしてください':''); e.style.color=tot>255?'var(--danger)':''; }
+/* 地形の種類と、画素ごとの地形番号から、世界データ(atlas-v2)を作る */
+async function imgwBuildDoc(prog){
+  const pal=IMGW.pal, W=IMGW.W, H=IMGW.H; const nn=IMGW.asg.filter(a=>a.m==='n').length; if(DEFAULT_TERRAIN.length+nn>255) throw new Error('地形は全部で255種までです。新しく作る地形を減らしてください');
+  const trSea=document.getElementById('iwTrans').value==='sea';
+  const world=createWorld({name:(document.getElementById('iwName').value.trim()||IMGW.fname||'画像の世界'), mapWidth:W, mapHeight:H, fill:'unset', wrapX:document.getElementById('iwWrap').checked, description:'画像「'+(IMGW.fname||'')+'」から作成した世界'});
+  const types=deepClone(DEFAULT_TERRAIN), catId='tc_image'; let rid=types.length+1; const ridOf=new Uint8Array(pal.cl.length+1), stdRid={}; types.forEach(t=>{ stdRid[t.id]=t.rid; });
+  IMGW.asg.forEach((a,i)=>{ if(a.m==='u') ridOf[i]=0; else if(a.m==='s') ridOf[i]=stdRid[a.sid]||0; else { const nm=(a.name||'').trim()||('画像の色 '+imgwHex(pal.cl[i].c)); types.push({id:uid('terrain'),rid,name:nm,color:imgwHex(pal.cl[i].c),isOcean:!!a.ocean,categoryId:catId}); ridOf[i]=rid; rid++; } });
+  world.terrainTypes=types; world.terrainCategories=deepClone(DEFAULT_TERRAIN_CATEGORIES).concat([{id:catId,name:'画像から作成'}]); world.nextTerrainRid=rid; normalizeTerrainSystem(world);
+  const transRid=trSea?stdRid.sea:0, tx1=Math.ceil(W/TS), ty1=Math.ceil(H/TS); const tiles=new Array(tx1*ty1); for(let i=0;i<tiles.length;i++) tiles[i]=new Uint8Array(TS2);
+  const rd=imgwMakeReader(W,H), cls=pal.cls;
+  for(let y0=0;y0<H;){ const {h,d}=rd(y0);
+    for(let yy=0;yy<h;yy++){ const y=y0+yy, rowBase=(y>>8)*tx1, ty=(y&255)*256; let lastK=-1,lastV=0;
+      for(let x=0,i=yy*W*4;x<W;x++,i+=4){ let v;
+        if(d[i+3]<128) v=transRid; else { const r=d[i],g=d[i+1],b=d[i+2], k=(r<<16)|(g<<8)|b; if(k===lastK) v=lastV; else { v=ridOf[cls(r,g,b)]; lastK=k; lastV=v; } }
+        tiles[rowBase+(x>>8)][ty+(x&255)]=v; } }
+    y0+=h; prog&&prog(Math.round(y0/H*70)); await imgwYield(); }
+  const sid=world.mapStates[0].id, tj={}; tj[sid]={terrain:{}};
+  for(let ty=0;ty<ty1;ty++){ for(let tx=0;tx<tx1;tx++){ const a=tiles[ty*tx1+tx]; let any=false; for(let i=0;i<TS2;i++) if(a[i]){ any=true; break; } if(!any) continue;
+      const rec=tileEncode(a); tj[sid].terrain[tkey(tx,ty)]={k:rec.k,b:bytesToB64(new Uint8Array(rec.d.buffer,rec.d.byteOffset,rec.d.byteLength))}; }
+    prog&&prog(70+Math.round((ty+1)/ty1*30)); await imgwYield(); }
+  return syncExportDoc(world,tj);
+}
+async function imgwFinish(kind){
+  if(IMGW.busy||!IMGW.pal) return; IMGW.busy=true; ['iwSave','iwOpen','iwScanBtn'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=true; });
+  try{
+    imgwMsg('世界データを作っています… 0%'); const doc=await imgwBuildDoc((p)=>imgwMsg('世界データを作っています… '+p+'%')); IMGW.doc=doc;
+    if(kind==='save'){ const json=JSON.stringify(doc); download((doc.world.name||'world')+'.json',json,'application/json'); imgwMsg('atlas-v2のファイルとして保存しました('+(json.length/1048576).toFixed(1)+' MB)。「ファイル」→「JSONから読み込む」で開けます'); toast('atlas-v2のファイルとして保存しました'); }
+    else { await atlasImportCore(doc,{}); closeModal(); document.getElementById('welcome').classList.add('hidden'); document.getElementById('app').style.display='flex'; fullRerender(); try{ switchView('map'); }catch(e){} toast('画像から世界「'+doc.world.name+'」を作成しました('+doc.world.mapWidth+'×'+doc.world.mapHeight+')'); }
+  }catch(err){ console.error(err); imgwMsg('作成に失敗しました: '+(err&&err.message||err),true); toast('作成に失敗しました','err'); }
+  finally{ IMGW.busy=false; ['iwSave','iwOpen','iwScanBtn'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=false; }); }
+}
+
+
 function openFileMenu(){
   const body = `<div class="mini-btn-row" style="flex-direction:column;align-items:stretch;">
     <button class="btn" id="fmExportJson">世界データをJSONで書き出す(地図タイルを含む)</button>
@@ -11594,6 +11891,8 @@ function openFileMenu(){
     <button class="btn" id="fmExportCsvStats">統計データをCSVで書き出す</button>
     <button class="btn" id="fmExportCsvNations">国家一覧をCSVで書き出す</button>
     <button class="btn" id="fmExportPng">地図をPNGで書き出す</button>
+    <button class="btn" id="fmShareImg">共有用の画像を作る(Xなど)</button>
+    <button class="btn" id="fmImgWorld" data-tip="画像から世界を作る|PNG・JPEG・WebPなどの画像の色ごとに地形を割り当てて、1つの世界(atlas-v2)にします">画像(PNG・JPEG・WebPなど)から世界を作る</button>
     <label class="btn" style="cursor:pointer;">JSONから読み込む<input type="file" id="fmImport" accept=".json" style="display:none;"></label>
     <button class="btn" id="fmBackup">今すぐバックアップを作成</button>
     <button class="btn primary" id="fmNewWorld">新しい世界を作る</button>
@@ -11604,7 +11903,9 @@ function openFileMenu(){
   document.getElementById('fmSettingDoc').addEventListener('click', ()=>{ closeModal(); openSettingDocModal(); });
   document.getElementById('fmExportCsvStats').addEventListener('click', exportStatsCsv);
   document.getElementById('fmExportCsvNations').addEventListener('click', exportNationsCsv);
+  document.getElementById('fmShareImg').addEventListener('click', ()=>{ if(currentView!=='map'){ toast('先に地図を開いてください','err'); return; } closeModal(); openShareImageModal(); });
   document.getElementById('fmExportPng').addEventListener('click', ()=>{ if(currentView!=='map'){ toast('先に地図を開いてください','err'); return; } closeModal(); openExportResolutionModal(); });
+  document.getElementById('fmImgWorld').addEventListener('click', ()=>{ closeModal(); openImageWorldModal(); });
   document.getElementById('fmImport').addEventListener('change', (e)=>{ handleImportFile(e.target.files[0]); closeModal(); });
   document.getElementById('fmBackup').addEventListener('click', ()=>{ createBackup('手動バックアップ'); closeModal(); });
   document.getElementById('fmNewWorld').addEventListener('click', ()=>{ closeModal(); openNewWorldModal(); });
@@ -11718,6 +12019,7 @@ async function initApp(){
   document.getElementById('worldSettingsBtn').addEventListener('click', ()=> switchView('settings'));
   document.getElementById('worldSelect').addEventListener('change', (e)=> switchWorld(e.target.value));
   document.getElementById('welcomeNewBtn').addEventListener('click', openNewWorldModal);
+  document.getElementById('welcomeImgBtn').addEventListener('click', openImageWorldModal);
   document.getElementById('welcomeOpenBtn').addEventListener('click', ()=>{
     if(!Object.keys(DB.worlds).length){ toast('保存済みの世界がありません','err'); return; }
     document.getElementById('welcome').classList.add('hidden');
@@ -12190,6 +12492,8 @@ function tutNewCategories2(){
         desc:'「スタイルを管理…」を押すと「表示スタイルの管理」が開きます。標準の6つの形を元に「新規作成…」で自分のスタイルを作り、「使う」「編集」「名前変更」「削除」「複製」「書き出し」ができます。保存先は『この世界』か『この端末』です。ファイル(.json)から取り込むこともできます。<b>表示だけを変えるので、地形・国家・都市のデータは変わりません</b>。' },
       { title:'タイムラプスの再生と範囲', view:'map', target:tq('#tlRangePlay'), features:[F('タイムラプスの再生','たいむらぷすのさいせい'),F('タイムラプスの範囲','たいむらぷすのはんい')],
         desc:'下のタイムラインの「開始年」「終了年」で範囲を決めて、「▶ タイムラプス再生」で、範囲の年代を順に再生します。いまの年代が範囲の中にあれば、そこから再生し、範囲の外なら、開始年に移ってから再生します(0年からではありません)。再生の速さ・間隔・ループは、横の選択で変えられます。出力の画面の開始・終了には、あなたが入れた開始年が、既定で入ります。' },
+      { title:'共有画像と、出力のクレジット', view:'map', target:tq('#shareImgBtn'), features:[F('共有画像','きょうゆうがぞう'),F('出力のクレジット','しゅつりょくのくれじっと'),F('Xに投稿','えっくすにとうこう'),F('年代ラベル','ねんだいらべる')],
+        desc:'「共有画像」を押すと、SNSに載せやすい『横長16:9・正方形・縦長4:5』の画像を作れます。世界名と年代のラベル、クレジットを入れるかを選べ、投稿文の用意と『Xの投稿画面を開く』操作もできます。Xには画像を自動では付けられないので、先に画像を保存して、投稿画面で添付します(スマホでは『共有…』から渡せます)。PNG・GIF・動画に入る小さな『クレジット』と、タイムラプスの『年代ラベル』は、『設定』画面とそれぞれの出力画面で切り替えられます。この設定はこの端末だけに保存され、世界のデータは変わりません。' },
       { title:'地域(大陸・地方)', view:'regions', target:tq('#view-regions'), features:[F('地域','ちいき')],
         desc:'左のナビゲーションの「地域」では、大陸・地方などの階層構造を管理します。地域に属する国家や領域をまとめて扱えるので、広い世界を整理するのに使います。' },
       { title:'期間(存在期間のバー)', view:'chrono', target:tq('#view-chrono'), features:[F('期間','きかん')],
@@ -14941,7 +15245,7 @@ function voApply(){
   const textOf=(el)=>(el.textContent||'')+' '+(el.getAttribute('data-tip')||'')+' '+(el.title||'');
   /* 画面内の編集ボタン */
   document.querySelectorAll('#main button, #main label.btn, #maptoolbar button').forEach(el=>{
-    if(el.closest(VO_KEEP)) return; if(el.id==='mapPngBtn'||el.id==='mapPngHiBtn'||el.id==='mapGlobeBtn') return;
+    if(el.closest(VO_KEEP)) return; if(el.id==='mapPngBtn'||el.id==='mapPngHiBtn'||el.id==='shareImgBtn'||el.id==='mapGlobeBtn') return;
     const label=(el.textContent||'').trim(); const t=label+' '+(el.getAttribute('data-tip')||'');
     if(VO_EDIT_RE.test(label) && !VO_ALLOW_RE.test(label)) voDisable(el,true);
     else if(/^(＋|\+|✎|🗑|✕|×)$/.test(label)) voDisable(el,true);
