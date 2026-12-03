@@ -119,6 +119,12 @@ small.hint{color:var(--text-faint);font-size:11px;display:block;margin-top:4px;}
 #topbar .brand-icon.brand-icon-off{display:none;}
 #worldSelect{max-width:160px;}
 body.uvsub .navitem[data-view="universe"]{display:none}
+/* v80: 宇宙の入れ物の世界(中に惑星の世界を持つ世界)では、宇宙の設定に必要なタブだけを出す */
+body.uvcont .navitem:not([data-view="universe"]):not([data-view="history"]):not([data-view="settings"]){display:none}
+/* v81: 設定の中も、入れ物の世界では、地図・年代・地形など「世界の中身」の項目を隠す(.wld-only)。かわりに説明(.cont-only)を出す */
+body.uvcont .wld-only{display:none !important}
+.cont-only{display:none}
+body.uvcont .cont-only{display:block}
 .uvwy{color:#7fd69a;font-size:12px}.uvwn{color:var(--text-dim);font-size:12px}
 #topbar .yearbox{display:flex;align-items:center;gap:4px;font-family:var(--font-mono);}
 #topbar .yearbox input{width:88px;font-family:var(--font-mono);text-align:center;}
@@ -710,6 +716,7 @@ select.uvc{max-width:70px;}
 #uvDragHud .uvh2{color:#9fb0d8;font-size:11px;}
 #uvHelp{position:absolute;right:8px;bottom:8px;z-index:4;max-width:min(420px,calc(100% - 16px));background:#0b1020cc;border:1px solid #3a4a70;border-radius:8px;padding:5px 9px;font-size:11px;line-height:1.55;color:#cfd8ff;pointer-events:none;}
 #uvHelp span{color:#ffe28a;}
+#uvHover{position:absolute;z-index:5;display:none;background:#0b1020e6;border:1px solid #5a6fa8;border-radius:6px;padding:3px 8px;font-size:12px;color:#fff;pointer-events:none;white-space:nowrap;}
 #uvWrap.uvmoving{cursor:grabbing;}
 #uv3dCanvas{touch-action:none;}
 .uvgrow{margin:6px 0;}
@@ -772,7 +779,7 @@ select.uvc{max-width:70px;}
       <div class="navitem active" data-view="dashboard" data-tip="概要|世界全体の統計・最近の出来事・進行中の戦争などをまとめて確認します"><span class="g">◈</span>概要</div>
       <div class="navitem" data-view="map" data-tip="地図|地形・国境・行政区画・都市・河川などを表示/直接編集する、このアプリの中心画面です"><span class="g">🗺</span>地図</div>
       <div class="navitem" data-view="globe3d" data-tip="3D地球儀|地理設定を行った上で、2D地図を球体に変換して立体的に表示します"><span class="g">🌐</span>3D地球儀</div>
-      <div class="navitem" data-view="universe" data-tip="宇宙|この世界の宇宙です。恒星・惑星の位置・周期・宇宙暦と、惑星ごとの年代の換算を管理します。3Dで宇宙を見られます(何もない所の長押しで移動・回転、星の長押しで位置を動かせます)"><span class="g">✦</span>宇宙</div>
+      <div class="navitem" data-view="universe" data-tip="宇宙|この世界の宇宙です。恒星・惑星の位置・周期・宇宙暦と、惑星ごとの年代の換算を管理します。3Dで宇宙を見られます(ドラッグで回転、右ドラッグで移動、星を選んでドラッグすると位置を動かせます)"><span class="g">✦</span>宇宙</div>
       <div class="navitem" data-view="nations" data-tip="国家|国家の作成・年代別データ・領土・系譜を管理します"><span class="g">⛨</span>国家</div>
       <div class="navitem" data-view="regions" data-tip="地域|大陸・地方などの階層構造を管理します"><span class="g">▦</span>地域</div>
       <div class="navitem" data-view="genealogy" data-tip="系譜|国家同士の建国・分裂・統合・継承の関係を図で確認します"><span class="g">⌥</span>系譜</div>
@@ -1675,10 +1682,17 @@ async function uvBackToUniverse(){
   try{ await uvStoreThumb(w.id); }catch(e){ console.warn(e); }
   await switchWorld(o.universe); UV.sel=o.body; switchView('universe'); return true;
 }
+/* v80: 宇宙の入れ物の世界 = 通常の一覧に出る世界で、中に惑星・衛星の世界を持つもの。地図・国家などの中身は、各惑星の世界が持つので、入れ物では、宇宙の設定のタブだけを開けるようにする */
+const UV_CONT_VIEWS=['universe','history','settings'];
+function uvIsContainer(w){ try{ if(!w||worldHidden(w)) return false; return Object.values(DB.worlds).some(x=>x&&x.uvOwner&&x.uvOwner.universe===w.id); }catch(e){ return false; } }
+function uvSyncContClass(){ try{ const demo=(typeof Tutorial!=='undefined')&&Tutorial.active&&Tutorial.demoCont; document.body.classList.toggle('uvcont', !!(uvIsContainer(W())||demo)); }catch(e){} }
+function uvGuardView(name){ let w=null; try{ w=W(); }catch(e){} return (w&&uvIsContainer(w)&&UV_CONT_VIEWS.indexOf(name)<0)?'universe':name; }
 function uvOnWorldShown(){
   const w=W(); const hid=worldHidden(w); try{ document.body.classList.toggle('uvsub',hid); }catch(e){}
   const bt=document.getElementById('uvBackBtn'); if(bt){ bt.style.display=hid?'':'none'; if(hid&&DB.worlds[w.uvOwner.universe]) bt.textContent='◀ 宇宙に戻る(「'+(DB.worlds[w.uvOwner.universe].name||'(無名)')+'」)'; }
   if(hid&&currentView==='universe') switchView('map');
+  const cont=uvIsContainer(w); uvSyncContClass();
+  if(cont&&UV_CONT_VIEWS.indexOf(currentView)<0) switchView('universe');
   if(!UV.purged&&Object.keys(DB.worlds).length){ UV.purged=true; setTimeout(()=>{ uvPurgeOrphans().catch(e=>console.warn(e)); },600); }
 }
 function uvOnWorldSwitched(){ if(!UV.busy) uvPurgeOrphans().catch(e=>console.warn(e)); }
@@ -2221,7 +2235,7 @@ async function uv3dInit(){
     const lg=new THREE.BufferGeometry(); lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(60*96*6),3)); U3.orbitLines=new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:0x8fb0ff,transparent:true,opacity:0.5,depthTest:false})); U3.orbitLines.frustumCulled=false; U3.orbitLines.renderOrder=5; scene.add(U3.orbitLines);
     const wrap=document.getElementById('uvWrap'); if(window.ResizeObserver) new ResizeObserver(()=>{ uv3dResize(); uvRenderSoon(); }).observe(wrap);
     const hud=document.createElement('div'); hud.id='uvDragHud'; hud.style.display='none'; wrap.appendChild(hud);
-    const help=document.createElement('div'); help.id='uvHelp'; help.innerHTML='<b>操作</b><br><span>PC:</span> ホイール=拡大・縮小 ／ 何もない所を左長押し+ドラッグ=移動 ／ 右長押し+ドラッグ=回転 ／ 星を左長押し+ドラッグ=星を動かす<br><span>モバイル:</span> ピンチ=拡大・縮小 ／ 1本指を長押し+ドラッグ=移動 ／ 2本指を同じ向きに動かす=回転 ／ 星を1本指で長押し+ドラッグ=星を動かす'; wrap.appendChild(help); uvApplyHelp();
+    const help=document.createElement('div'); help.id='uvHelp'; help.innerHTML='<b>操作</b><br><span>PC:</span> ドラッグ=回転 ／ 右ドラッグ・Shift+ドラッグ=移動 ／ ホイール=拡大・縮小 ／ 星をクリック=選択 → 選んだ星をドラッグ=動かす(X・Y・Z=軸の固定、Shift=上下だけ、Esc=取り消し) ／ ダブルクリック=寄る(何もない所なら全体) ／ F=選択に寄る、Home=全体<br><span>モバイル:</span> 1本指ドラッグ=回転 ／ ピンチ=拡大・縮小 ／ 2本指を同じ向きに動かす=回転 ／ 選んだ星を1本指でドラッグ=動かす ／ 長押ししてからドラッグ=移動 ／ 以前の長押しの操作も使えます'; wrap.appendChild(help); uvApplyHelp();
     uv3dWireInput(canvas);
     uv3dResize(); return true;
   }catch(e){ console.error('3D init failed',e); U3.failed=true; toast('3Dを開始できませんでした(WebGLが使えません)。表と星図は使えます','err'); return false; }
@@ -2448,10 +2462,11 @@ function uv3dBodyBegin(P){
   const d={id:b.o.id,kind:b.kind,P0,grab,orig:b.kind==='star'?JSON.stringify(b.o.position):JSON.stringify({phase:b.o.orbit.phase,tilt:b.o.orbit.tilt,radius:b.o.orbit.radius}),pos0,cur:null,changed:false};
   if(b.kind==='moon'){ const pl=uvPlanet(u,b.o.planetId); if(!pl) return false; d.pc=uvPlanetPos(u,pl); }
   if(b.kind==='planet'){ const s=uvStar(u,b.o.starId); if(!s) return false; d.star=s.position; d.R=uvLy(b.o.orbit.radius,b.o.orbit.radiusUnit); }
-  UV.bodyDrag=d; U3.drag=d; document.getElementById('uvWrap').classList.add('uvmoving'); return true;
+  UV.bodyDrag=d; U3.drag=d; UV.axisLock=''; document.getElementById('uvWrap').classList.add('uvmoving'); return true;
 }
 function uv3dBodyMove(x,y){
   const d=UV.bodyDrag; if(!d) return; const u=uvCur(); const b=uvBody(u,d.id); if(!b) return; const q=uv3dPlanePoint(x,y,d.P0); const delta=q.clone().sub(d.grab); const np=d.P0.clone().add(delta); const nu=uvUni(np);
+  const lk=UV.axisLock||(UV.dragShift?'z':''); if(lk&&d.kind==='star'){ ['x','y','z'].forEach(a=>{ if(a!==lk) nu[a]=d.pos0[a]; }); }
   if(d.kind==='star'){ b.o.position={x:uvR12(nu.x),y:uvR12(nu.y),z:uvR12(nu.z)}; }
   else if(d.kind==='moon'){ const o=uvMoonOrbitFromRel(b.o,{x:nu.x-d.pc.x,y:nu.y-d.pc.y,z:nu.z-d.pc.z}); if(o){ b.o.orbit.phase=o.phase; b.o.orbit.tilt=o.tilt; b.o.orbit.radius=o.radius; } }
   else { const o=uvOrbitFromDir(b.o,{x:nu.x-d.star.x,y:nu.y-d.star.y,z:nu.z-d.star.z}); if(o){ b.o.orbit.phase=o.phase; b.o.orbit.tilt=o.tilt; } }
@@ -2464,10 +2479,12 @@ function uv3dHud(b,u){
   if(b.kind==='moon'){ const pl=uvPlanet(u,b.o.planetId); t+='<br>'+(pl?esc(pl.name||'(無名)')+' の周り: 半径 '+b.o.orbit.radius+' '+esc(b.o.orbit.radiusUnit)+' ・ 位相 '+b.o.orbit.phase+'° ・ 傾き '+b.o.orbit.tilt+'°':''); }
   if(b.kind!=='star') t+='<br>世界: '+(uvBodyWid(b.o)?'あり(地図'+(b.o.surface.mode==='map'?'あり':'は未使用')+')':'なし(単色)');
   if(ref&&ref.o.id!==b.o.id) t+='<br>'+esc(uvBodyName(ref))+' からの距離 '+uvFmtLy(uvDist(u,ref,b))+' 光年';
+  const lk=UV.axisLock||(UV.dragShift?'z':''); if(b.kind==='star') t+='<br>軸の固定: '+(lk?'<b>'+lk.toUpperCase()+'</b> だけ動く':'なし')+' <span class="uvh2">(X・Y・Z キーで固定 / Shift=上下だけ)</span>';
   h.innerHTML=t+'<br><span class="uvh2">離すと確定 / Esc で取り消し</span>'; h.style.display='block';
 }
 function uv3dBodyEnd(commit){
   const d=UV.bodyDrag; if(!d) return false; UV.bodyDrag=null; U3.drag=null; const wrap=document.getElementById('uvWrap'); if(wrap) wrap.classList.remove('uvmoving'); const h=document.getElementById('uvDragHud'); if(h) h.style.display='none';
+  UV.axisLock=''; UV.dragShift=false;
   const u=uvCur(); const b=uvBody(u,d.id); if(!b){ UV.rev++; U3.dirty=true; return false; }
   const fin=d.kind==='star'?JSON.parse(JSON.stringify(b.o.position)):{phase:b.o.orbit.phase,tilt:b.o.orbit.tilt,radius:b.o.orbit.radius}; const orig=JSON.parse(d.orig);
   if(d.kind==='star') b.o.position=orig; else { b.o.orbit.phase=orig.phase; b.o.orbit.tilt=orig.tilt; if(d.kind==='moon') b.o.orbit.radius=orig.radius; }   /* いったん元に戻す(取り消しの単位を、確定の1回にするため) */
@@ -2482,6 +2499,16 @@ function uv3dWireInput(canvas){
   const ptr=new Map(); let P=null, multi=null; const pos=(e)=>{ const r=canvas.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; };
   const hitAt=(x,y)=>{ let best=null,bd=1e9; U3.hit.forEach(h=>{ const d=Math.hypot(h.sx-x,h.sy-y); if(d<=h.r+3&&d<bd){ bd=d; best=h; } }); return best; };
   const clearP=()=>{ if(P&&P.timer) clearTimeout(P.timer); P=null; };
+  /* v82: ホバー: 星の上ではカーソルが変わり、名前が出る(選択中の星は、つかめることがわかる) */
+  const hideHover=()=>{ const t=document.getElementById('uvHover'); if(t) t.style.display='none'; };
+  const hover=(x,y)=>{ const h=hitAt(x,y); const wrap=document.getElementById('uvWrap'); let t=document.getElementById('uvHover');
+    if(!h){ canvas.style.cursor=''; if(t) t.style.display='none'; return; }
+    canvas.style.cursor=h.cluster?'zoom-in':(h.id===UV.sel&&uvCan()?'grab':'pointer');
+    if(!t&&wrap){ t=document.createElement('div'); t.id='uvHover'; wrap.appendChild(t); } if(!t) return;
+    let label=''; if(h.cluster){ label='まとまり(クリックで拡大)'; } else { const b=uvBody(uvCur(),h.id); label=b?((b.kind==='star'?'★ ':(b.kind==='moon'?'◦ ':'● '))+uvBodyName(b)+(h.id===UV.sel?(uvCan()?'(ドラッグで動かす)':''):'(クリックで選択)')):''; }
+    if(!label){ t.style.display='none'; return; } t.textContent=label; t.style.display='block'; t.style.left=Math.min(x+14,Math.max(0,(wrap?wrap.clientWidth:600)-220))+'px'; t.style.top=Math.max(0,y-26)+'px'; };
+  canvas.addEventListener('pointerleave',()=>{ hideHover(); });
+  canvas.addEventListener('dblclick',(e)=>{ if(UV.mode!=='3d') return; const p=pos(e); const h=hitAt(p.x,p.y); if(h&&!h.cluster){ UV.sel=h.id; uv3dFocus(h.id); uvRefresh(); } else if(!h){ uv3dOverview(); } });
   const cancelAll=()=>{ if(UV.bodyDrag) uv3dBodyEnd(false); clearP(); };
   U3.cancelInput=cancelAll;
   const arm=()=>{ if(!P||P.state!=='wait') return; P.state='armed'; U3.lastLong=performance.now();
@@ -2496,7 +2523,7 @@ function uv3dWireInput(canvas){
     multi.snap=a.map(q=>({x:q.x,y:q.y})); };
   canvas.addEventListener('contextmenu',(e)=>{ e.preventDefault(); });
   canvas.addEventListener('pointerdown',(e)=>{
-    if(UV.mode!=='3d') return; U3.dirty=true; const p=pos(e);
+    if(UV.mode!=='3d') return; U3.dirty=true; const p=pos(e); hideHover();
     try{ canvas.setPointerCapture(e.pointerId); }catch(er){}
     if(e.pointerType==='touch'){
       ptr.set(e.pointerId,p);
@@ -2510,19 +2537,32 @@ function uv3dWireInput(canvas){
   });
   canvas.addEventListener('pointermove',(e)=>{
     if(UV.mode!=='3d') return; const p=pos(e);
+    if(!P&&e.pointerType!=='touch'&&e.buttons===0) hover(p.x,p.y);
     if(e.pointerType==='touch'){ if(!ptr.has(e.pointerId)) return; ptr.set(e.pointerId,p);
       if(multi&&ptr.size>=2){ if(!multi.raf) multi.raf=requestAnimationFrame(()=>{ if(multi){ multi.raf=0; processMulti(); } }); return; }
     }
     if(!P||e.pointerId!==P.id) return; const dx=p.x-P.x, dy=p.y-P.y; P.x=p.x; P.y=p.y; const far=Math.hypot(p.x-P.x0,p.y-P.y0)>=UV_MOVE_PX; if(far) P.moved=true;
-    if(P.state==='wait'){ if(far){ clearP(); P={state:'dead'}; } return; }   /* 長押しになる前に動いた: 何もしない(移動・回転は、長押しのあと) */
+    if(P.state==='wait'){
+      if(!far) return;
+      /* v82: 長押しを待たずに、そのまま動かしたとき(ふつうのドラッグ)。左=回転(選択中の星の上なら、その星を動かす)、右・中ボタン・Shift+左=平行移動。長押しの操作も、そのまま使える */
+      if(P.timer){ clearTimeout(P.timer); P.timer=0; }
+      const onSel=!!(P.hit&&!P.hit.cluster&&P.hit.id===UV.sel&&uvCan());
+      if(P.type==='touch'||P.btn===0) P.mode=onSel?'body':((e.shiftKey&&P.type!=='touch')?'pan':'rot');
+      else if(P.btn===1||P.btn===2) P.mode='pan';
+      else { clearP(); P={state:'dead'}; return; }
+      P.state='armed'; P.quick=true; U3.lastQuick=performance.now();
+      if(P.mode==='pan') uv3dPan(p.x-P.x0,p.y-P.y0); else if(P.mode==='rot') uv3dRotate(p.x-P.x0,p.y-P.y0);
+      else if(P.mode==='body'){ UV.dragShift=e.shiftKey; if(uv3dBodyBegin(P)) uv3dBodyMove(p.x,p.y); else P.mode='denied'; }
+      canvas.style.cursor=P.mode==='pan'?'move':'grabbing'; hideHover(); return;
+    }
     if(P.state!=='armed') return;
     if(P.mode==='pan') uv3dPan(dx,dy); else if(P.mode==='rot') uv3dRotate(dx,dy);
-    else if(P.mode==='body'){ if(!UV.bodyDrag){ if(far){ if(!uv3dBodyBegin(P)){ P.mode='denied'; return; } uv3dBodyMove(p.x,p.y); } } else uv3dBodyMove(p.x,p.y); }
+    else if(P.mode==='body'){ UV.dragShift=e.shiftKey; if(!UV.bodyDrag){ if(far){ if(!uv3dBodyBegin(P)){ P.mode='denied'; return; } uv3dBodyMove(p.x,p.y); } } else uv3dBodyMove(p.x,p.y); }
   });
   const up=(e)=>{
     if(e.pointerType==='touch'){ ptr.delete(e.pointerId); if(multi){ if(multi.raf){ cancelAnimationFrame(multi.raf); multi.raf=0; processMulti(); } if(ptr.size<2) multi=null; if(!ptr.size) multi=null; return; } }
     if(!P||(P.id!==undefined&&e.pointerId!==P.id)){ if(P&&P.state==='dead'&&e.pointerType!=='touch'&&e.buttons===0) P=null; return; }
-    const Q=P; P=null; if(Q.timer) clearTimeout(Q.timer);
+    const Q=P; P=null; if(Q.timer) clearTimeout(Q.timer); canvas.style.cursor='';
     if(Q.state==='dead') return;
     if(UV.bodyDrag){ if(e.type==='pointercancel') uv3dBodyEnd(false); else uv3dBodyEnd(true); return; }
     if(e.type==='pointercancel') return;
@@ -2531,6 +2571,13 @@ function uv3dWireInput(canvas){
   canvas.addEventListener('pointerup',up); canvas.addEventListener('pointercancel',up);
   canvas.addEventListener('lostpointercapture',(e)=>{ if(e.pointerType==='touch') ptr.delete(e.pointerId); });
   canvas.addEventListener('wheel',(e)=>{ if(UV.mode!=='3d') return; e.preventDefault(); uv3dWheel(e.deltaY,e.deltaMode); },{passive:false});
+  document.addEventListener('keydown',(e)=>{
+    if(UV.mode!=='3d') return; const tg=e.target; if(tg&&/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+    if(UV.bodyDrag){ const k=String(e.key).toLowerCase(); if(k==='x'||k==='y'||k==='z'){ UV.axisLock=(UV.axisLock===k?'':k); if(P) uv3dBodyMove(P.x,P.y); e.preventDefault(); } else if(e.key==='Shift'&&!UV.dragShift){ UV.dragShift=true; if(P) uv3dBodyMove(P.x,P.y); } return; }
+    if(currentView!=='universe'||e.ctrlKey||e.metaKey||e.altKey) return; const mo=document.getElementById('modalOverlay'); if(mo&&mo.classList.contains('active')) return;
+    if((e.key==='f'||e.key==='F')&&UV.sel){ uv3dFocus(UV.sel); e.preventDefault(); } else if(e.key==='Home'){ uv3dOverview(); e.preventDefault(); }
+  });
+  document.addEventListener('keyup',(e)=>{ if(e.key==='Shift'&&UV.bodyDrag&&UV.dragShift){ UV.dragShift=false; if(P) uv3dBodyMove(P.x,P.y); } });
   document.addEventListener('keydown',(e)=>{ if(e.key==='Escape'&&(UV.bodyDrag||(P&&P.state!=='dead'))){ const wasDrag=!!UV.bodyDrag; cancelAll(); P={state:'dead'}; if(wasDrag) toast('位置の移動を取り消しました'); } });
 }
 function uvApplyHelp(){ const h=document.getElementById('uvHelp'); if(h) h.style.display=(UV.help&&UV.mode==='3d')?'block':'none'; }
@@ -6757,6 +6804,7 @@ function renderGenealogy(){
 let currentView = 'dashboard';
 
 function switchView(name){
+  try{ name=uvGuardView(name); }catch(e){} uvSyncContClass();
   if(currentView==='globe3d' && name!=='globe3d') pauseGlobe3D();
   if(currentView==='universe' && name!=='universe'){ try{ uv3dPause(); }catch(e){} }
   currentView = name;
@@ -7101,31 +7149,35 @@ function renderSettingsView(){
   const w = W(); if(!w) return;
   const backups = loadBackups().filter(b=>b.worldId===w.id);
   document.getElementById('settingsBody').innerHTML = `
+    <div class="panel cont-only" id="contNote">
+      <h3>宇宙の入れ物の世界</h3>
+      <div class="helpbox">この世界は、惑星・衛星の世界を中に持つ「宇宙の入れ物」です。地図・年代・地形・国家などの中身は、それぞれの惑星の世界にあるので、ここでは設定を出していません。惑星の世界の設定は、宇宙の画面の「世界を開く」から、その世界を開いて変えてください。</div>
+    </div>
     <div class="panel">
       <h3>基本情報</h3>
       <div class="formgrid">
         <div><label>世界名</label><input id="setName" value="${esc(w.name)}"></div>
-        <div><label>基本単位(面積)</label><input id="setUnit" value="${esc(w.baseUnit)}"></div>
-        <div><label>開始年代</label><input type="number" id="setStart" value="${w.startYear}"></div>
-        <div><label>終了年代</label><input type="number" id="setEnd" value="${w.endYear}"></div>
-        <div><label>暦の単位表記</label><input id="setCal" value="${esc(w.calendarUnit)}"></div>
+        <div class="wld-only"><label>基本単位(面積)</label><input id="setUnit" value="${esc(w.baseUnit)}"></div>
+        <div class="wld-only"><label>開始年代</label><input type="number" id="setStart" value="${w.startYear}"></div>
+        <div class="wld-only"><label>終了年代</label><input type="number" id="setEnd" value="${w.endYear}"></div>
+        <div class="wld-only"><label>暦の単位表記</label><input id="setCal" value="${esc(w.calendarUnit)}"></div>
         <div></div>
         <div class="full"><label>説明</label><textarea id="setDesc" rows="2">${esc(w.description)}</textarea></div>
         <div class="full"><label>世界観メモ</label><textarea id="setNotes" rows="3">${esc(w.notes)}</textarea></div>
-        <div class="full"><label>世界設定(地理・魔法・技術水準など)</label><textarea id="setWorldSetting" rows="3">${esc(w.worldSetting)}</textarea></div>
+        <div class="full wld-only"><label>世界設定(地理・魔法・技術水準など)</label><textarea id="setWorldSetting" rows="3">${esc(w.worldSetting)}</textarea></div>
       </div>
       <div class="mini-btn-row"><button class="btn primary" id="setSaveBtn">保存する</button><button class="btn danger" id="setDeleteWorldBtn">この世界を削除</button></div>
     </div>
-    <div class="panel">
+    <div class="panel wld-only">
       <h3>時代区分</h3>
       <div id="eraListWrap"></div>
       <div class="addrow"><input id="eraNameInput" placeholder="時代名(例: 中世)"><input type="number" id="eraStartInput" placeholder="開始年"><input type="number" id="eraEndInput" placeholder="終了年"><input type="color" id="eraColorInput" value="#4a8f7c"><button class="btn small primary" id="eraAddBtn">追加</button></div>
     </div>
-    <div class="panel">
+    <div class="panel wld-only">
       <h3>地形管理(カテゴリ → 地形タイプ)</h3>
       <div id="terrainTypeListWrap"></div>
     </div>
-    <div class="panel">
+    <div class="panel wld-only">
       <h3>地図: 解像度・キャンバス・年代</h3>
       <div class="helpbox">地形・国家領土・行政区画(ブラシ方式)は解像度に依存するピクセルのタイルデータ、行政区画・河川・道路・都市などは解像度に依存しない座標データです。解像度を変えても位置データは劣化しません。</div>
       <div class="kv" style="grid-template-columns:140px 1fr;margin-bottom:10px;"><div class="k">現在の解像度</div><div class="v">${w.mapWidth} × ${w.mapHeight} px</div><div class="k">地図状態(年代)</div><div class="v">${w.mapStates.length} 件 / ${w.worldlines.length} 世界線</div></div>
@@ -7152,8 +7204,8 @@ function renderSettingsView(){
       <h3>データの書き出し / 読み込み</h3>
       <div class="mini-btn-row">
         <button class="btn" id="exportJsonBtn">世界データをJSONで書き出す</button>
-        <button class="btn" id="exportCsvStatsBtn">統計データをCSVで書き出す</button>
-        <button class="btn" id="exportCsvNationsBtn">国家一覧をCSVで書き出す</button>
+        <button class="btn wld-only" id="exportCsvStatsBtn">統計データをCSVで書き出す</button>
+        <button class="btn wld-only" id="exportCsvNationsBtn">国家一覧をCSVで書き出す</button>
         <label class="btn" style="cursor:pointer;">JSONを読み込む<input type="file" id="importJsonInput" accept=".json" style="display:none;"></label>
       </div>
     </div>
@@ -12343,8 +12395,8 @@ function tutNewCategories(){
         desc:'「3D地球儀」は、2D地図を球体に貼って立体的に見る画面です。最初に「地理設定」で惑星の大きさや緯度経度の範囲を決め、「3D変換 / 更新」で球体のテクスチャを作ります。回転・ズームで見回せます。選んだ表示スタイルは3D地球儀の球面にも反映されます(スタイルを変えたあとに地球儀を開くと、自動で貼り直されます)。' },
       { title:'3D地球儀の標高・光源・等高線', view:'globe3d', target:tq('#g3dElevExag'), features:[F('3D地球儀の標高の切り替え','さんでぃーちきゅうぎのひょうこうのきりかえ'),F('3D地球儀の光源と等高線','さんでぃーちきゅうぎのこうげんととうこうせん')],
         desc:'「高さ倍率」で、標高の凹凸の強さ(0で平ら)を変えます。地図側の標高(陰影)のオン・オフと、光の方位・高度、等高線の設定は、3D地球儀にも反映されます。2D側の標高データ自体は変わりません。' },
-      { title:'宇宙の3D(長押しで移動・回転)', view:'universe', target:tq('#uvWrap'), features:[F('宇宙の3Dの操作','うちゅうのさんでぃーのそうさ')],
-        desc:'左のナビゲーションの宇宙は、この世界そのものの宇宙です(世界を作ると同時にあります)。恒星・惑星を置いて、3Dで見られます。操作はPCとモバイルで次のとおりです。PC: マウスのホイールで拡大・縮小(回した量に応じて滑らかに変わります)、何もない所を左ボタンで約0.4秒長押ししてそのまま動かすと平行移動、右ボタンで長押しして動かすと回転(この画面では右クリックのメニューは出ません)。モバイル: 2本指のピンチで拡大・縮小、何もない所を1本指で長押ししてそのまま動かすと平行移動、2本指を同じ向きに動かすと回転(縦の動きで角度を上下に、横の動きで左右に変わります。PCの右ボタンの長押しと同じ結果です)。星や惑星の上で長押ししてそのまま動かすと、その星の位置を動かせます(約8px以上動かしたときだけ移動として扱い、離すと確定、Escで取り消し。編集の権限が必要です)。短いクリックは選択です。画面の右下に操作の説明が出ます(宇宙の画面で隠せます)。3D地球儀の操作とは別です。' },
+      { title:'宇宙の3D(ドラッグで回転・星を動かす)', view:'universe', target:tq('#uvWrap'), features:[F('宇宙の3Dの操作','うちゅうのさんでぃーのそうさ')],
+        desc:'左のナビゲーションの宇宙は、世界を作ると同時にできる「宇宙」の画面です。恒星・惑星を置いて、3Dで見られます。操作はPCとモバイルで次のとおりです。PC: マウスのホイールで拡大・縮小(回した量に応じて滑らかに変わります)、何もない所を左ボタンでドラッグすると回転、右ボタン(またはShiftを押しながら左ボタン)でドラッグすると平行移動します(この画面では右クリックのメニューは出ません)。ダブルクリックで、その星に寄ります(何もない所なら全体)。Fキーで選択中の星に寄り、Homeキーで全体に戻ります。モバイル: 1本指のドラッグで回転、2本指のピンチで拡大・縮小、2本指を同じ向きに動かしても回転します。長押ししてからドラッグすると平行移動する、以前の操作も使えます。星や惑星の位置を動かすには、まずクリックで選びます。選んだ星の上でドラッグすると、その位置を動かせます(約8px以上動かしたときだけ移動として扱い、離すと確定、Escで取り消し。編集の権限が必要です)。恒星を動かしているあいだは、X・Y・Zキーでその軸だけに固定でき、Shiftを押すと上下だけ動きます。星の上にマウスを置くと、名前が出ます。画面の右下に操作の説明が出ます(宇宙の画面で隠せます)。3D地球儀の操作とは別です。' },
     ]},
   { id:'cultrade', label:'文化・交易・辞書', icon:'📜',
     desc:'言語(系統・語彙・名づくり)・宗教・文化・伝播の記録・交易路・資源・辞書を学びます。サンプル世界に、言語・交易路・辞書の語が入っています。',
@@ -12473,10 +12525,14 @@ function tutNewCategories2(){
   const rectTool=()=>{ tutView('map'); const b=document.querySelector('#maptoolbar [data-tool="rect"]'); if(b) tutBy(()=>b.click()); };
   return [
   { id:'universe', label:'宇宙と暦', icon:'✦',
-    desc:'この世界の宇宙・恒星と惑星の追加・宇宙暦・距離の基準・3Dと星図と一覧・惑星ごとの年代の換算・出力を学びます。',
+    desc:'宇宙の入れ物と惑星の世界・恒星と惑星の追加・宇宙暦・距離の基準・3Dと星図と一覧・惑星ごとの年代の換算・出力を学びます。',
     steps:[
       { title:'宇宙の画面', view:'universe', target:tq('#uvBar'), features:[F('宇宙の画面','うちゅうのがめん')],
-        desc:'左のナビゲーションの「宇宙」は、この世界そのものの宇宙です(世界を作ると同時にあります)。恒星・惑星・衛星を置いて、位置(光年)・周期・宇宙暦を管理します。上のバーに、宇宙暦の設定・出力・表示の切り替え・追加ボタン・宇宙暦の進め方・距離の基準が並びます。<b>宇宙のデータは、地図や国家のデータとは別に保存されます。</b>' },
+        desc:'左のナビゲーションの「宇宙」は、世界を作ると同時にできる宇宙の画面です。恒星・惑星・衛星を置いて、位置(光年)・周期・宇宙暦を管理します。上のバーに、宇宙暦の設定・出力・表示の切り替え・追加ボタン・宇宙暦の進め方・距離の基準が並びます。<b>宇宙のデータは、地図や国家のデータとは別に保存されます。</b>' },
+      { title:'宇宙の入れ物と、惑星の世界', view:'universe', demoCont:true, target:tq('#navrail'), features:[F('宇宙の入れ物','うちゅうのいれもの'),F('惑星の世界','わくせいのせかい')],
+        desc:'世界を作ると、「宇宙の入れ物」と、その中の「惑星の世界」ができます。地図・国家・年表などの中身は、惑星の世界が持ちます。宇宙そのものは地形を持たないので、入れ物の世界では、左のナビゲーションに「宇宙」「履歴」「設定」の3つだけが出ます(いまの画面は、その見え方です)。惑星の世界へは、宇宙の画面で天体を選び、『世界を開く』で入ります。惑星の世界では地図や国家など、すべてのタブが使えます。宇宙へは、画面上部の『◀ 宇宙に戻る』で戻ります。' },
+      { title:'入れ物の設定は、必要な項目だけ', view:'settings', demoCont:true, target:tq('#contNote'), features:[F('入れ物の設定','いれもののせってい')],
+        desc:'入れ物の世界の「設定」では、「世界名」「説明」「世界観メモ」のほか、表示権限・バックアップ・書き出し・保存先の連携だけを出します。『開始年代』『終了年代』『暦の単位表記』『基本単位』『世界設定』や、『時代区分』『地形管理』『地図: 解像度・キャンバス・年代』は、惑星の世界の設定にあるので、入れ物では隠れます。惑星の世界を開くと、すべて出ます。宇宙の暦は、宇宙の画面の設定で変えます。' },
       { title:'かんたん追加と検索', view:'universe', target:tq('#uvQuickAdd'), features:[F('かんたん追加','かんたんついか'),F('天体の検索','てんたいのけんさく'),F('星図をクリックして恒星を置く','せいずをくりっくしてこうせいをおく')],
         desc:'「かんたん追加」を押すと、太陽型・赤色矮星・ガス巨星などのひな形を、1回押すだけで追加できます。名前(恒星名 b・c…)・軌道の半径・公転周期が自動で入り、続けて何個でも追加できます。上の検索欄(「/」キーでも移れます)に名前を入れると、3D・星図・一覧のどの表示でも、その天体へ移動します。星図では、『星図をクリックして恒星を置く』をオンにして、空いた場所をクリックすると、その位置に恒星を置けます。' },
       { title:'恒星と惑星を追加する', view:'universe', target:tq('#uvAddStar'), features:[F('恒星の追加','こうせいのついか'),F('惑星の追加','わくせいのついか'),F('衛星','えいせい')],
@@ -12801,6 +12857,7 @@ function tutRenderStep(){
   try{ tutSavePos(tutCurrentCat().id, Tutorial.stepIdx); }catch(e){}
   const cat = tutCurrentCat(); const step = tutCurrentStep();
   if(tutEnsureSampleNations(cat.id)){ try{ Store.resolved.clear(); fullRerender(); }catch(e){ console.warn(e); } }
+  Tutorial.demoCont=!!step.demoCont; uvSyncContClass();
   if(step.view && currentView!==step.view) switchView(step.view);
   if(step.beforeShow) try{ step.beforeShow(); }catch(e){ console.warn(e); }
   if(!step.expectModalOpen) closeModal();
@@ -12832,7 +12889,7 @@ async function endTutorial(){
   tutTeardownStepListeners(); try{ tutCleanupOverlays(null); }catch(e){}
   document.getElementById('tutorialLayer').classList.remove('active');
   closeModal();
-  Tutorial.active = false;
+  Tutorial.active = false; Tutorial.demoCont=false; uvSyncContClass();
   try{ localStorage.setItem(TUT_FIRSTRUN_KEY, '1'); }catch(e){}
   openModal('練習データについて', `<p>チュートリアルお疲れさまでした。ここまで操作したデータは「チュートリアル用サンプル世界」に保存されています。</p><p>このまま世界の一つとして保存しますか？ それとも破棄して元の世界に戻りますか？</p>`, [
     {label:'破棄して戻る', onClick: async ()=>{ closeModal(); await tutExitPracticeWorld(false); }},
@@ -24597,7 +24654,7 @@ function uvMultiHtml(u,sel){
     <span>そろえる</span><select id="uvxAxis" aria-label="そろえる軸" style="width:auto"><option value="z">z</option><option value="x">x</option><option value="y">y</option></select>=<input type="number" step="any" id="uvxAlVal" value="0" style="width:76px"><button class="btn small" id="uvxAlign"${sd}>そろえる</button><span class="uvsep"></span>
     <span>色</span><input type="color" id="uvxColor" value="#ffe9b0"${d}><button class="btn small" id="uvxColorDo"${(bs.length&&can)?'':' disabled'}>変更</button><span class="uvsep"></span>
     <span>惑星の付け替え先</span><select id="uvxStar" aria-label="付け替え先の恒星" style="width:auto;max-width:180px">${u.stars.map(s=>uvOpt(s.id,'★ '+(s.name||'(無名)'),false)).join('')}</select><button class="btn small" id="uvxRe"${(np&&can&&u.stars.length)?'':' disabled'}>付け替え</button><span class="uvsep"></span>
-    <button class="btn small" id="uvxClear">選択を解除</button>`;
+    <button class="btn small" id="uvxUndo" title="直前の操作を元に戻します(Ctrl+Z と同じ)">↶ 元に戻す</button><button class="btn small" id="uvxClear">選択を解除</button>`;
 }
 function uvMultiSync(){
   const u=uvCur(); const root=document.getElementById('uvRoot'); if(!root) return; const sel=uvSelSet(); UV.multi.forEach(id=>{ if(!u||!uvBody(u,id)) UV.multi.delete(id); });
@@ -24720,6 +24777,7 @@ document.addEventListener('change',(e)=>{ const t=e.target; if(t&&t.closest&&t.c
 /* ---------- 操作のつなぎ ---------- */
 document.addEventListener('click',(e)=>{ const t=e.target.closest?e.target.closest('button'):null; if(!t) return; const id=t.id||'';
   if(id==='uvSelAll') return uvSelectAll(); if(id==='uvSysOpen') return uvSysOpen(); if(id==='uvEraBtn') return uvEraOpen();
+  if(id==='uvxUndo'){ doUndo(); try{ uvRefresh(); uvRenderSoon(); }catch(_){} return; }
   if(id==='uvxClear'){ UV.multi.clear(); UV.sel=''; uvRefresh(); try{ uvRenderSoon(); }catch(_){} return; }
   if(id==='uvxMove') return uvMultiMove(parseFloat(uvV('uvxDx')),parseFloat(uvV('uvxDy')),parseFloat(uvV('uvxDz')));
   if(id==='uvxAlign') return uvMultiAlign(uvV('uvxAxis'),parseFloat(uvV('uvxAlVal')));
@@ -24751,6 +24809,30 @@ const ERR = {
   VALIDATION_FAILED:'ERROR_VALIDATION_FAILED', NOT_FOUND:'ERROR_NOT_FOUND', CONFLICT:'ERROR_CONFLICT', UNSUPPORTED:'ERROR_UNSUPPORTED',
   LIMIT_EXCEEDED:'ERROR_LIMIT_EXCEEDED', USER_DECLINED:'ERROR_USER_DECLINED', NO_WORLD:'ERROR_NO_WORLD', INTERNAL:'ERROR_INTERNAL', CANCELLED:'ERROR_CANCELLED',
 };
+/* ===== v79: 失敗したとき、AIが自分で直せるように「使える値」を付ける =====
+   存在しないID・地形・範囲外の座標のとき、その世界で実際に使える値(ID=名前)と、地図の有効範囲を hint に足す。 */
+function enrichHint(code, message, hint){
+  try{
+    const w=W(); hint=hint||''; if(!w||/使える/.test(hint)) return hint;
+    const m=String(message||''); let add='';
+    const cands=(label,arr,f)=>{ const a=arr||[]; if(!a.length) return `${label}は1件もありません(先に作成が必要です)`; return `使える${label}: `+a.slice(0,25).map(f).join(', ')+(a.length>25?` …ほか${a.length-25}件(data.search で探す)`:''); };
+    const idn=x=>x.id+'('+String(x.name||'').slice(0,14)+')';
+    if(code===ERR.INVALID_REFERENCE||code===ERR.NOT_FOUND){
+      if(/カテゴリ/.test(m)) add=cands('カテゴリ',w.terrainCategories,idn);
+      else if(/地形/.test(m)) add=cands('地形ID',w.terrainTypes,idn);
+      else if(/国家|nations/.test(m)) add=cands('国家ID',w.nations,idn);
+      else if(/都市|cities/.test(m)) add=cands('都市ID',w.cities,idn);
+      else if(/地域|regions/.test(m)) add=cands('地域ID',w.regions,idn);
+      else if(/世界線/.test(m)) add=cands('世界線ID',w.worldlines,idn);
+      else if(/地図状態/.test(m)) add=cands('地図状態ID',w.mapStates,s=>s.id+'('+s.year+')');
+      else if(/時代|eras/.test(m)) add=cands('時代ID',w.eras,idn);
+    } else if(code===ERR.OUT_OF_BOUNDS && /図形|座標|地図|points|rings|rect|(^|[^a-z])[xy][ =]|[xy] が/.test(m) && !/有効範囲/.test(m+hint)){
+      add=`地図の有効範囲: x 0〜${w.extentW}, y 0〜${w.extentH}`;
+    }
+    return add ? (hint?hint+' / ':'')+add : hint;
+  }catch(e){ return hint||''; }
+}
+AI.enrichHint=enrichHint;
 class AiError extends Error{
   constructor(code, message, hint, details){ super(message); this.name='AiError'; this.code=code; this.hint=hint||''; this.details=details||null; }
 }
@@ -25106,7 +25188,7 @@ async function invoke(toolId, rawArgs, run){
   run = run || null;
   const t0 = Date.now();
   const env = {success:false, tool:toolId, result:null, created:[], updated:[], deleted:[], warnings:[], errors:[], summary:''};
-  const fail = (code, message, hint, details)=>{ env.success=false; env.errors.push({code, message:redact(message), hint:hint||'', details:details||undefined}); env.summary = '失敗: '+redact(message); return env; };
+  const fail = (code, message, hint, details)=>{ env.success=false; env.errors.push({code, message:redact(message), hint:redact(enrichHint(code,message,hint)), details:details||undefined}); env.summary = '失敗: '+redact(message); return env; };
   let tool = null, args = null, risk = 'safe';
   try{
     if(run){
@@ -26258,7 +26340,9 @@ AI.classify = function(e){
   const k=ERR_KINDS[kind]; return {kind, label:k.label, action:k.action, status:st, detail:msg.slice(0,400)};
 };
 AI.conn = {state:null};
-const connSig = ()=>JSON.stringify([settings.provider, settings.provider==='openai-compatible' ? [AI.normBase(settings.openai.baseUrl), settings.openai.model, apiKey.length, apiKey.slice(-4)] : (settings.provider==='gemini-canvas' ? [gemModel(), gKey.length, gKey.slice(-4)] : (settings.tier||'default'))]);
+/* 接続先が持てるフック(登録した接続先が、自分の設定欄・接続テスト・送信先・文章送信を持つ): settingsPanel(s,X) / connSig() / connTest(set) / destination() / complete({system,user,signal}) */
+const provHook = (name)=>{ const p=_providers.get(settings.provider); return p&&typeof p[name]==='function' ? p[name].bind(p) : null; };
+const connSig = ()=>JSON.stringify([settings.provider, settings.provider==='openai-compatible' ? [AI.normBase(settings.openai.baseUrl), settings.openai.model, apiKey.length, apiKey.slice(-4)] : (provHook('connSig') ? provHook('connSig')() : (settings.tier||'default'))]);
 AI.isConnected = ()=> !!(AI.conn.state && AI.conn.state.ok && AI.conn.state.sig===connSig());
 const PROBE_TEXT = '次のJSONだけを、説明なしでそのまま返してください: {"format":"atlas-proposal-v1","goal":"接続テスト","operations":[]}';
 function probeJson(text){ const t=stripThink(text).replace(/```(?:json)?/g,''); const i=t.indexOf('{'), j=t.lastIndexOf('}'); if(i<0||j<i) return null; try{ return JSON.parse(t.slice(i,j+1)); }catch(e){ return null; } }
@@ -26297,8 +26381,8 @@ AI.connTest = async function(onStep){
           if(probeOk(pj)) set(3,'ok','提案の形式(atlas-proposal-v1)が返りました'); else set(3,'ng','応答が提案の形式になりませんでした', ERR_KINDS.format.action, ct); } }
       catch(e){ set(3,'ng','応答を受け取れません: '+timeoutMsg(e), ERR_KINDS.unreachable.action, (e&&e.message)||String(e)); }
     }
-  } else if(settings.provider==='gemini-canvas'){
-    await gemConnTest(set);
+  } else if(provHook('connTest')){
+    await provHook('connTest')(set);
   } else {
     if(!window.claude || typeof window.claude.use!=='function') set(0,'ng','Claude連携が見つかりません','Claudeのアーティファクトとして開いてください(この接続先ではAPIキーは不要です)');
     else set(0,'ok','Claude連携があります');
@@ -26518,6 +26602,9 @@ AI.gemini = {
 };
 AI.registerProvider({
   id:'gemini-canvas', label:'Gemini Canvas(無料API・キー不要)',
+  settingsPanel:(s,X)=>geminiOpts(s,X), connSig:()=>[gemModel(), gKey.length, gKey.slice(-4)], connTest:(set)=>gemConnTest(set),
+  destination:()=>{ const gm=gemModel(); return {kind:'gemini', pid:'gemini-canvas', model:gm, label:'Gemini('+(gm||'モデル未設定')+' / '+GEM_HOST+')'}; },
+  complete:({system,user,signal})=>AI.gemini.generate({system,user,signal}),
   description:'Gemini Canvas の中でこのHTMLを開くと、APIキーなしでGeminiを使えます(キーはCanvasが補います)。回数・使えるモデルはGoogleの仕様に従います。Canvas以外では、自分のGeminiのAPIキーを入れると使えます。',
   async isAvailable(){ const m=gemModel(); if(!m) return {ok:false, reason:'モデル名を設定してください'}; if(!gemModelOk(m)) return {ok:false, reason:'モデル名に使えない文字があります'};
     return {ok:true, reason: gKey?'自分のキーで接続します(接続テストで確認できます)':'キーなし(Gemini Canvas の中では自動で補われます。接続テストで確認できます)'}; },
@@ -26705,13 +26792,36 @@ async function stateSnapshot(){
 /* ===== v78: 世界の基本データを、AIへ自動で渡す =====
    地図の大きさ・座標の範囲・地形ID・国家/都市/地域のIDと名前・年代などを、依頼のたびに先頭へ入れる。
    AIがIDや座標を推測して、使えない提案をするのを減らす。設定でオフにできる。量は上限つき(多いときは「ほかN件」と書き、検索を促す)。 */
+function mapSituation(compact){
+  const w=W(); if(!w||!(w.mapStates||[]).length) return [];
+  let R; try{ R=resolveState(currentStateId()); }catch(e){ return []; }
+  const rt=pxReader(R,'terrain'), rn=pxReader(R,'nation'); const st=Math.max(1,Math.ceil(Math.sqrt(w.mapWidth*w.mapHeight/20000)));
+  const byRid=new Map((w.terrainTypes||[]).map(t=>[t.rid,t])); const sx=w.extentW/w.mapWidth, sy=w.extentH/w.mapHeight;
+  let n=0, unset=0, water=0; const tc=new Map(), nb=new Map();
+  for(let y=0;y<w.mapHeight;y+=st) for(let x=0;x<w.mapWidth;x+=st){ n++;
+    const tv=rt(x,y); if(!tv) unset++; else { tc.set(tv,(tc.get(tv)||0)+1); const t=byRid.get(tv); if(t&&t.isOcean) water++; }
+    const nv=rn(x,y); if(nv){ let b=nb.get(nv); if(!b){ b={x0:x,y0:y,x1:x,y1:y,c:0}; nb.set(nv,b); } if(x<b.x0)b.x0=x; if(x>b.x1)b.x1=x; if(y<b.y0)b.y0=y; if(y>b.y1)b.y1=y; b.c++; } }
+  if(!n) return [];
+  const pc=(v)=>Math.round(1000*v/n)/10; const out=[]; const land=n-unset-water;
+  out.push(`- 地図の現状(現在の地図状態を約${n}点で標本): 水域 ${pc(water)}% / 陸 ${pc(land)}% / 地形が未設定 ${pc(unset)}%`+(unset>n*0.9?'(ほぼ白紙。先に地形を塗る必要があります)':''));
+  const tl=[...tc.entries()].sort((a,b)=>b[1]-a[1]).slice(0,compact?5:8).map(([rid,c])=>{ const t=byRid.get(rid); return t?`${t.id}=${t.name} ${pc(c)}%`:''; }).filter(Boolean);
+  if(tl.length) out.push('- 地形の割合: '+tl.join(', '));
+  const nat=(rid)=>(w.nations||[]).find(x=>x.rid===rid);
+  const terr=[...nb.entries()].map(([rid,b])=>({n:nat(rid),b})).filter(o=>o.n).sort((a,b)=>b.b.c-a.b.c);
+  if(terr.length) out.push('- 領土が塗られている国家(割合 [外接 x0,y0〜x1,y1]): '+terr.slice(0,compact?5:8).map(o=>`${o.n.id}=${String(o.n.name).slice(0,12)} ${pc(o.b.c)}% [${Math.round(o.b.x0*sx)},${Math.round(o.b.y0*sy)}〜${Math.round((o.b.x1+st)*sx)},${Math.round((o.b.y1+st)*sy)}]`).join(', ')+(terr.length>(compact?5:8)?` …ほか${terr.length-(compact?5:8)}国`:''));
+  const painted=new Set(terr.map(o=>o.n.id)); const none=(w.nations||[]).filter(x=>!painted.has(x.id));
+  if(none.length) out.push(`- 領土がまだ塗られていない国家(標本では見つからない): `+none.slice(0,10).map(x=>x.id+'='+String(x.name).slice(0,12)).join(', ')+(none.length>10?` …ほか${none.length-10}国`:'')+'(map.paint の layer:"nation" で塗る)');
+  const wet=(w.cities||[]).filter(c=>{ if(!Number.isFinite(c.x)||!Number.isFinite(c.y)) return false; const tv=rt(Math.floor(c.x/sx),Math.floor(c.y/sy)); const t=byRid.get(tv); return !!(t&&t.isOcean); });
+  if(wet.length) out.push('- 水域の上にある都市(置き場所の見直し候補): '+wet.slice(0,6).map(c=>c.id+'='+String(c.name).slice(0,12)).join(', ')+(wet.length>6?` …ほか${wet.length-6}件`:''));
+  return out;
+}
 function worldBrief(compact){
   const w=W(); if(!w) return '';
   const cap=compact?3200:7000; const t=(x,n)=>trunc(String(x===undefined||x===null?'':x).replace(/\s+/g,' '),n); const unit=w.calendarUnit||'年'; const out=[];
   const list=(label, arr, fmt, max)=>{ arr=arr||[]; if(!arr.length){ out.push(`- ${label}: なし`); return; } const shown=arr.slice(0,max).map(fmt).join(', '); out.push(`- ${label}(${arr.length}件): ${shown}${arr.length>max?` …ほか${arr.length-max}件(data.search で探す)`:''}`); };
   out.push(`- 世界「${t(w.name,40)}」${w.description?': '+t(w.description,compact?80:200):''}${w.worldSetting?' / 設定: '+t(w.worldSetting,compact?80:300):''}`);
   out.push(`- 年: 現在 ${w.currentYear}${unit} / 範囲 ${w.startYear}〜${w.endYear}${unit}`);
-  out.push(`- 地図: 幅${w.mapWidth}×高さ${w.mapHeight}(地図単位=ピクセル。原点は左上)。座標は x:0〜${w.mapWidth-1}, y:0〜${w.mapHeight-1} の範囲内だけ有効。実世界の広さ ${w.extentW}×${w.extentH}(1地図単位=${w.kmPerUnit}km)`);
+  out.push(`- 地図: 座標は「地図単位」で、x:0〜${w.extentW}, y:0〜${w.extentH} の範囲内だけ有効(原点は左上。小数可。都市・図形・線・矩形の座標は、すべてこの単位)。1地図単位=${w.kmPerUnit}km。内部の解像度は${w.mapWidth}×${w.mapHeight}ピクセル(座標には使わない)`);
   list('地形ID(map.paint の value など。水域は ~)', w.terrainTypes, x=>`${x.id}=${t(x.name,12)}${x.isOcean?'~':''}`, 40);
   let cs=''; try{ cs=currentStateId(); }catch(e){}
   list('地図状態(現在: '+cs+')', (w.mapStates||[]).slice().sort((a,b)=>a.year-b.year), s=>`${s.id}=${s.year}${unit}${s.name?' '+t(s.name,16):''}`, compact?6:15);
@@ -26720,6 +26830,8 @@ function worldBrief(compact){
   list('都市', w.cities, c=>`${c.id}=${t(c.name,16)}(${c.nationId||'-'} @${c.x},${c.y}${c.isCapital?' 首都':''})`, compact?25:60);
   list('地域', w.regions, r=>`${r.id}=${t(r.name,16)}${r.level?'('+r.level+')':''}`, compact?10:30);
   list('世界線', w.worldlines, l=>`${l.id}=${t(l.name,16)}`, 8);
+  if(uvIsContainer(w)) out.push('- この世界は「宇宙の入れ物」です。地図・国家・都市などの中身は、各惑星の世界にあります(ここには作らない)');
+  else if(settings.briefMap!==false){ try{ mapSituation(compact).forEach(l=>out.push(l)); }catch(e){} }
   const others=['events','wars','treaties','relations','people','organizations'].map(k=>{ const c=AI.collections.get(k); return c&&Array.isArray(w[k])?`${c.noun}${w[k].length}`:''; }).filter(Boolean).join(' / ');
   if(others) out.push('- そのほかの件数: '+others);
   let txt=out.join('\n'); if(txt.length>cap) txt=txt.slice(0,cap)+'\n…(量が多いため省略。必要なものは data.search / data.list で探す)';
@@ -27123,6 +27235,17 @@ function proposalCardOld(proposal, parent){
 function groupSteps(steps){
   const m=new Map(); steps.forEach(s=>{ const g=m.get(s.tool)||{tool:s.tool, ok:0, ng:0, readOnly:s.readOnly}; if(s.ok) g.ok++; else g.ng++; m.set(s.tool,g); }); return [...m.values()];
 }
+function failSummary(list){
+  const LAB={ERROR_VALIDATION_FAILED:'引数・項目の誤り', ERROR_INVALID_REFERENCE:'存在しないID', ERROR_NOT_FOUND:'対象なし', ERROR_OUT_OF_BOUNDS:'座標・範囲外', ERROR_CONFLICT:'重複など競合', ERROR_PERMISSION_DENIED:'権限なし', ERROR_LIMIT_EXCEEDED:'上限', ERROR_UNSUPPORTED:'未対応', ERROR_USER_DECLINED:'ユーザー拒否'};
+  const byCode={}, byTool={}; let tot=0, ng=0;
+  (list||[]).forEach(e=>(e.steps||[]).forEach(s=>{ tot++; if(!s.ok){ ng++; const c=s.code||'不明'; byCode[c]=(byCode[c]||0)+1; byTool[s.tool]=(byTool[s.tool]||0)+1; } }));
+  if(!ng) return null;
+  const top=(o)=>Object.keys(o).sort((a,b)=>o[b]-o[a]).slice(0,4);
+  return h('div', {class:'ai-logcard', id:'aiFailSum'},
+    h('div', {class:'ai-logh'}, h('b', {text:'失敗の傾向'}), h('span', {class:'ai-dim', text:`直近${list.length}件の操作で、Tool呼び出し${tot}回のうち${ng}回が失敗`})),
+    h('div', {class:'ai-logrow'}, h('span', {class:'ai-lab', text:'種類'}), h('span', {text:top(byCode).map(c=>(LAB[c]||c)+' '+byCode[c]+'回').join(' / ')})),
+    h('div', {class:'ai-logrow'}, h('span', {class:'ai-lab', text:'多いTool'}), h('span', {text:top(byTool).map(t=>((AI.registry.get(t)||{}).name||t)+' '+byTool[t]+'回').join(' / ')})));
+}
 function renderLog(){
   const pane=$('aiPane-log'); const list=AI.log.list();
   const head = h('div', {class:'ai-row'}, h('b', {text:'AI操作ログ'}), h('span', {class:'ai-dim', text:'(Toolの内部情報・秘密情報は記録されません)'}), h('span', {style:'flex:1'}), h('button', {class:'btn small', onClick:()=>{ AI.log.clear(); renderLog(); }, text:'ログを消去'}));
@@ -27139,7 +27262,7 @@ function renderLog(){
       e.limit ? h('div', {class:'ai-logrow'}, h('span', {class:'ai-lab', text:'上限'}), h('span', {text:e.limit})) : null,
       (e._entry && AI.canUndo(e._entry)) ? h('button', {class:'btn small', onClick:()=>{ AI.undoEntry(e._entry); renderLog(); }, text:'この操作を元に戻す'}) : null);
   }) : [h('div', {class:'ai-empty', text:'まだAI操作はありません。'})];
-  pane.replaceChildren(h('div', {class:'ai-scroll'}, head, ...cards));
+  pane.replaceChildren(h('div', {class:'ai-scroll'}, head, failSummary(list), ...cards));
 }
 
 /* ---------- ツール一覧(Registryから自動生成) ---------- */
@@ -27183,11 +27306,12 @@ function renderSettings(){
   const L = Object.assign({}, AI.DEFAULT_LIMITS, s.limits||{});
   const lim = (key,label,min,max)=> h('label', {class:'ai-lim'}, h('span', {text:label}), h('input', {type:'number', min, max, value:L[key], onChange:(e)=>{ const v=Math.max(min,Math.min(max,Number(e.target.value)||AI.DEFAULT_LIMITS[key])); s.limits=s.limits||{}; s.limits[key]=v; e.target.value=v; AI.settings.save(); }}));
   pane.replaceChildren(h('div', {class:'ai-scroll'},
-    h('h4', {text:'AIの接続先'}), provs, claudeOpts, oa, AI.gemini.opts(s,{h,renderConn,renderSettings,refreshProvider}), connBox(),
+    h('h4', {text:'AIの接続先'}), provs, claudeOpts, oa, (()=>{ const p=AI.providers.get(s.provider); return p&&p.settingsPanel ? p.settingsPanel(s,{h,renderConn,renderSettings,refreshProvider}) : null; })(), connBox(),
     h('h4', {text:'実行モード'}), Object.keys(MODES).map(k=>h('label', {class:'ai-radio'}, h('input', {type:'radio', name:'aiMode', value:k, checked:s.mode===k, onChange:()=>{ s.mode=k; AI.settings.save(); syncMode(); }}), h('span', {}, h('b', {text:MODES[k].label}), h('div', {class:'ai-dim ai-small', text:MODES[k].desc})))),
     h('h4', {text:'安全のための上限'}), h('div', {class:'ai-limgrid'}, lim('maxCalls','Tool呼び出し回数',1,200), lim('maxChanges','変更件数',1,2000), lim('maxSeconds','実行時間(秒)',10,900), lim('bulkThreshold','「大量変更」とみなす件数',2,100), lim('maxPixelsPerCall','1回に塗れるピクセル数',1000,16000000), lim('maxPixelsTotal','1回の依頼で塗れる総ピクセル数',1000,64000000), lim('maxContextChars','AIに渡す文字数の上限(概算)',2000,200000)),
     h('label', {class:'ai-check'}, h('input', {type:'checkbox', checked:s.compactPrompt!==false, onChange:(e)=>{ s.compactPrompt=e.target.checked; AI.settings.save(); }}), '  OpenAI互換/ローカルAIには短い指示文を使う(推奨。長いとOllamaの文脈長を超えて返答が空になります)'),
     h('label', {class:'ai-check'}, h('input', {type:'checkbox', id:'aiAutoBrief', checked:s.autoBrief!==false, onChange:(e)=>{ s.autoBrief=e.target.checked; AI.settings.save(); }}), '  世界の基本データを自動で渡す(地図の大きさ・地形ID・国家/都市のIDなど。推奨)'),
+    h('label', {class:'ai-check'}, h('input', {type:'checkbox', id:'aiBriefMap', checked:s.briefMap!==false, onChange:(e)=>{ s.briefMap=e.target.checked; AI.settings.save(); }}), '  地図の現状(陸と水の割合・国ごとの領土・水上の都市)も渡す'),
     h('div', {class:'ai-row'}, h('button', {class:'btn small', id:'aiBriefBtn', onClick:()=>{ const pre=$('aiBriefPre'); pre.textContent=AI.worldBrief(false)||'(世界が開かれていません)'; pre.hidden=false; }, text:'渡す内容を見る'}), h('span', {class:'ai-dim ai-small', text:'依頼のたびに、AIへ送る指示の先頭に入ります。外部のAIへ送るので、渡したくないときはオフにしてください。'})),
     h('pre', {id:'aiBriefPre', hidden:true, style:'white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px'}),
     h('label', {class:'ai-check'}, h('input', {type:'checkbox', checked:s.rollbackOnFailure, onChange:(e)=>{ s.rollbackOnFailure=e.target.checked; AI.settings.save(); }}), '  AIの実行自体が失敗したとき、その依頼の変更をすべて自動で取り消す'),
@@ -27328,7 +27452,7 @@ function summaryHeader(sm){ return `地図の大きさ ${sm.mapW}x${sm.mapH}px /
 function terrainListText(sm){ return sm.terrains.map(t=>`${t.id}(${t.name}${t.water?'・水域':''})`).join(', '); }
 
 /* ---------- 送信先・安全(§7) ---------- */
-function dest(){ const s=AI.settings.get(); if(s.provider==='gemini-canvas'){ const gm=AI.gemini.model(); return {kind:'gemini', pid:'gemini-canvas', model:gm, label:'Gemini('+(gm||'モデル未設定')+' / '+AI.gemini.host+')'}; }
+function dest(){ const s=AI.settings.get(); { const pv=AI.providers.get(s.provider); if(pv&&typeof pv.destination==='function'){ const dd=pv.destination(); dd.provider=pv; return dd; } }
   if(s.provider==='openai-compatible'){ const base=AI.normBase(s.openai.baseUrl); return {kind:'openai', pid:'openai-compatible', base, url:base+'/chat/completions', model:s.openai.model||'', label:base||'(未設定)'}; }
   return {kind:'claude', pid:'claude-artifact', label:'Claude(このページを開いているあなたのアカウント)'}; }
 function checkDestination(url){ const s=AI.settings.get(); if(s.provider!=='openai-compatible') return {ok:false, reason:'いまの接続先はClaudeです。URLへの送信は行いません'};
@@ -27380,7 +27504,7 @@ async function complete(o){
   let text;
   try{
     if(o.signal&&o.signal.aborted){ const e=new Error('中止しました'); e.code='cancelled'; throw e; }
-    if(d.kind==='gemini'){ if(!d.model){ const e=new Error('モデル名が未設定です(AIの設定を確認してください)'); e.code='config'; throw e; } text=await AI.gemini.generate({system,user,signal:o.signal}); if(!text){ const e=new Error('モデルから文章が返りませんでした'); e.code='upstream'; throw e; } }
+    if(d.provider&&typeof d.provider.complete==='function'){ if(!d.model){ const e=new Error('モデル名が未設定です(AIの設定を確認してください)'); e.code='config'; throw e; } text=await d.provider.complete({system,user,signal:o.signal}); if(!text){ const e=new Error('モデルから文章が返りませんでした'); e.code='upstream'; throw e; } }
     else if(d.kind==='openai'){ if(!d.model) { const e=new Error('モデル名が未設定です(AIの設定を確認してください)'); e.code='config'; throw e; } text=await transport(d.url,{model:d.model,messages:[{role:'system',content:system},{role:'user',content:user}],temperature:0.2,stream:false},o.signal); }
     else { if(!window.claude||typeof window.claude.use!=='function'){ const e=new Error('Claude連携を利用できません(Claudeのアーティファクトとして開いてください)'); e.code='config'; throw e; } const sample=await window.claude.use('sample'); if(!sample){ const e=new Error('Claude連携を利用できません'); e.code='config'; throw e; }
       const r=await sample([{role:'user',content:system+'\n\n'+user}],{signal:o.signal,modelTier:AI.settings.get().tier||'default'}); text=r&&r.text||''; if(!text){ const e=new Error('モデルから文章が返りませんでした'); e.code='upstream'; throw e; } }
